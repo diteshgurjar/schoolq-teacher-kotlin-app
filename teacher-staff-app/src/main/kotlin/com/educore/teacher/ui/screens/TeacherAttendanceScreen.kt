@@ -155,20 +155,30 @@ fun TeacherAttendanceScreen(
                 onSelect = vm::selectAttendanceSubTab
             )
 
-            // Interactive Class / Section Filter Bar (Missing in static mockup — fixed cleanly!)
+            // Interactive Class / Section Filter Bar (Strictly scoped to Class Teacher classes for teachers)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.classes, key = { it.id }) { cls ->
-                    FilterChip(
-                        selected = state.selectedClassId == cls.id,
-                        onClick = {
-                            val secId = state.sections.firstOrNull { it.classId == cls.id }?.id ?: state.selectedSectionId
-                            vm.loadClassStudents(cls.id, secId)
-                        },
-                        label = {
-                            val secLabel = state.sections.firstOrNull { it.classId == cls.id }?.name.orEmpty()
-                            Text(if (secLabel.isNotBlank()) "${cls.name}-$secLabel" else cls.name, fontSize = 12.sp)
-                        }
-                    )
+                if (state.session.user.role == "teacher" && state.dashboard.attendanceClasses.isNotEmpty()) {
+                    items(state.dashboard.attendanceClasses, key = { "${it.classId}_${it.sectionId}" }) { ac ->
+                        FilterChip(
+                            selected = state.selectedClassId == ac.classId && state.selectedSectionId == ac.sectionId,
+                            onClick = { vm.loadClassStudents(ac.classId, ac.sectionId) },
+                            label = { Text("${ac.className}-${ac.sectionName}".trim('-'), fontSize = 12.sp) }
+                        )
+                    }
+                } else {
+                    items(state.classes, key = { it.id }) { cls ->
+                        FilterChip(
+                            selected = state.selectedClassId == cls.id,
+                            onClick = {
+                                val secId = state.sections.firstOrNull { it.classId == cls.id }?.id ?: state.selectedSectionId
+                                vm.loadClassStudents(cls.id, secId)
+                            },
+                            label = {
+                                val secLabel = state.sections.firstOrNull { it.classId == cls.id }?.name.orEmpty()
+                                Text(if (secLabel.isNotBlank()) "${cls.name}-$secLabel" else cls.name, fontSize = 12.sp)
+                            }
+                        )
+                    }
                 }
             }
 

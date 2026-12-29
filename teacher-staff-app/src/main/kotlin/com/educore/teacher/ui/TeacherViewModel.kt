@@ -209,7 +209,16 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
             when (tab) {
                 TeacherTab.ATTENDANCE -> {
                     val s = _uiState.value
-                    if (s.attendanceStudents.isEmpty() && s.selectedClassId > 0 && s.selectedSectionId > 0) {
+                    val attList = s.dashboard.attendanceClasses
+                    if (s.session.user.role == "teacher" && attList.isNotEmpty()) {
+                        val validMatch = attList.any { it.classId == s.selectedClassId && it.sectionId == s.selectedSectionId }
+                        if (!validMatch) {
+                            val first = attList.first()
+                            loadClassStudents(first.classId, first.sectionId)
+                        } else if (s.attendanceStudents.isEmpty()) {
+                            loadClassStudents(s.selectedClassId, s.selectedSectionId)
+                        }
+                    } else if (s.attendanceStudents.isEmpty() && s.selectedClassId > 0 && s.selectedSectionId > 0) {
                         loadClassStudents(s.selectedClassId, s.selectedSectionId)
                     }
                 }
@@ -620,14 +629,27 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
 
                 val dashPair = (dashRes as? ApiResult.Success)?.data
                 val assigned = dashPair?.first?.assignedSubjects.orEmpty()
-                val cid = _uiState.value.selectedClassId.takeIf { it > 0 }
-                    ?: dashPair?.first?.defaultClassId?.takeIf { it > 0 }
-                    ?: assigned.firstOrNull()?.classId
-                    ?: classes.firstOrNull()?.id ?: 0
-                val secId = _uiState.value.selectedSectionId.takeIf { it > 0 }
-                    ?: dashPair?.first?.defaultSectionId?.takeIf { it > 0 }
-                    ?: assigned.firstOrNull { it.classId == cid }?.sectionId?.takeIf { it > 0 }
-                    ?: sections.firstOrNull { it.classId == cid }?.id ?: 0
+                val attClasses = dashPair?.first?.attendanceClasses.orEmpty()
+                val isTeacherOnly = _uiState.value.session.user.role == "teacher"
+                val curCid = _uiState.value.selectedClassId
+                val curSec = _uiState.value.selectedSectionId
+                val curInAtt = attClasses.any { it.classId == curCid && it.sectionId == curSec }
+                val cid = if (isTeacherOnly && attClasses.isNotEmpty()) {
+                    if (curInAtt) curCid else attClasses.first().classId
+                } else {
+                    curCid.takeIf { it > 0 }
+                        ?: dashPair?.first?.defaultClassId?.takeIf { it > 0 }
+                        ?: assigned.firstOrNull()?.classId
+                        ?: classes.firstOrNull()?.id ?: 0
+                }
+                val secId = if (isTeacherOnly && attClasses.isNotEmpty()) {
+                    if (curInAtt) curSec else attClasses.first().sectionId
+                } else {
+                    curSec.takeIf { it > 0 }
+                        ?: dashPair?.first?.defaultSectionId?.takeIf { it > 0 }
+                        ?: assigned.firstOrNull { it.classId == cid }?.sectionId?.takeIf { it > 0 }
+                        ?: sections.firstOrNull { it.classId == cid }?.id ?: 0
+                }
                 val subId = _uiState.value.selectedSubjectId.takeIf { it > 0 }
                     ?: assigned.firstOrNull { it.classId == cid }?.subjectId?.takeIf { it > 0 }
                     ?: subjects.firstOrNull()?.id ?: 0
