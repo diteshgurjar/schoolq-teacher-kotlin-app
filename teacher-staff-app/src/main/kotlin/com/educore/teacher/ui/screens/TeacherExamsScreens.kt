@@ -85,29 +85,127 @@ fun TeacherMarksEntryScreen(
         return
     }
 
-    val currentClass = state.classes.firstOrNull { it.id == state.selectedClassId }?.name ?: "Class"
-    val currentSec = state.sections.firstOrNull { it.id == state.selectedSectionId }?.name ?: ""
-    val currentSub = state.subjects.firstOrNull { it.id == state.selectedSubjectId }?.name ?: "Subject"
-    val selectedExam = state.exams.firstOrNull { it.id == state.selectedExamId } ?: state.exams.firstOrNull()
-
-    var showClassMenu by remember { mutableStateOf(false) }
-    var showSubjectMenu by remember { mutableStateOf(false) }
-    var showExamMenu by remember { mutableStateOf(false) }
+    val activeSchedule = state.examSchedules.firstOrNull { it.id == state.selectedMarksScheduleId }
     var showPublishConfirm by remember { mutableStateOf(false) }
-    var showCreateTestDialog by remember { mutableStateOf(false) }
+
+    // Step 1: Show Assigned Subject Exams / Tests (Date + Name + Admin Completion Gate)
+    if (activeSchedule == null) {
+        Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            GuruTopHeader(
+                title = "Exam Marks Entry",
+                subtitle = "Assigned Subjects Only · Select Completed Exam",
+                showBack = true,
+                onBack = onBack
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (state.examSchedules.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            "No Assigned Exams Found",
+                            "Exams for your assigned subjects will appear here once published by Admin.",
+                            Icons.Outlined.CalendarToday
+                        )
+                    }
+                } else {
+                    items(state.examSchedules, key = { it.id }) { sc ->
+                        val secTag = if (sc.sectionName.isNotBlank()) "-${sc.sectionName}" else ""
+                        val canFill = sc.canEnterMarks || sc.isCompleted || sc.approvalStatus == "approved"
+                        val isSubmitted = sc.approvalStatus == "submitted" || sc.approvalStatus == "approved"
+                        GuruCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(sc.examName, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                GuruPillBadge(
+                                    label = when {
+                                        sc.approvalStatus == "approved" -> "Approved"
+                                        isSubmitted -> "Submitted (${sc.enteredCount}/${sc.totalStudents})"
+                                        canFill -> "Completed · Open"
+                                        else -> "Pending Exam"
+                                    },
+                                    fgColor = if (canFill) g.presentFg else g.warningFg,
+                                    bgColor = if (canFill) g.presentBg else g.warningBg
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${sc.className}$secTag · ${sc.subjectName}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Date: ${sc.examDate} · ${sc.timeRange} · Max ${sc.maxMarks.toInt()}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            if (canFill) {
+                                Button(
+                                    onClick = { vm.loadScheduleForMarks(sc) },
+                                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            sc.approvalStatus == "approved" -> "View Marks"
+                                            isSubmitted -> "Edit / Update Marks"
+                                            else -> "Fill Marks"
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = g.infoBg,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Schedule, null, tint = g.infoFg, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            "Marks entry opens after Admin marks this subject exam Completed.",
+                                            fontSize = 11.5.sp,
+                                            color = g.infoFg,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // Step 2: Marks Sheet for Selected Completed Exam + Assigned Subject
+    val secTag = if (activeSchedule.sectionName.isNotBlank()) "-${activeSchedule.sectionName}" else ""
+    val currentClassLabel = "${activeSchedule.className}$secTag"
+    val currentSub = activeSchedule.subjectName
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = "Exam Marks Entry",
-            subtitle = "$currentClass-$currentSec · $currentSub",
+            title = activeSchedule.examName,
+            subtitle = "$currentClassLabel · $currentSub · ${activeSchedule.examDate}",
             showBack = true,
-            onBack = onBack,
+            onBack = vm::clearSelectedMarksSchedule,
             trailingContent = {
-                if (state.session.user.permissions.hasAny("exams.create", "exams.manage")) {
-                    TextButton(onClick = { showCreateTestDialog = true }) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(16.dp))
-                        Text("Test", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+                TextButton(onClick = vm::clearSelectedMarksSchedule) {
+                    Text("Change", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -118,60 +216,6 @@ fun TeacherMarksEntryScreen(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Test Conducted Selector Card (Matches Screenshot 3 Top Card)
-            GuruCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Test Conducted:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("Classes with Completed Tests", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        OutlinedButton(
-                            onClick = { showClassMenu = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text("$currentClass-$currentSec", modifier = Modifier.weight(1f), fontSize = 12.5.sp)
-                            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = showClassMenu, onDismissRequest = { showClassMenu = false }) {
-                            state.classes.forEach { cls ->
-                                val sec = state.sections.firstOrNull { it.classId == cls.id }?.name.orEmpty()
-                                DropdownMenuItem(
-                                    text = { Text(if (sec.isNotBlank()) "${cls.name}-$sec" else cls.name) },
-                                    onClick = {
-                                        showClassMenu = false
-                                        vm.selectMarksClassAndSubject(cls.id, state.selectedSubjectId)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Box(modifier = Modifier.weight(1f)) {
-                        OutlinedButton(
-                            onClick = { showExamMenu = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text(selectedExam?.name?.substringBefore(" (") ?: "Mid-Term", modifier = Modifier.weight(1f), fontSize = 12.5.sp, maxLines = 1)
-                            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = showExamMenu, onDismissRequest = { showExamMenu = false }) {
-                            state.exams.forEach { ex ->
-                                DropdownMenuItem(
-                                    text = { Text(ex.name) },
-                                    onClick = {
-                                        showExamMenu = false
-                                        vm.loadExamMarks(ex.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Subject Marks Table Card
             GuruCard(modifier = Modifier.weight(1f), padding = 12.dp) {
                 val totalStu = state.marksRows.size
@@ -190,26 +234,11 @@ fun TeacherMarksEntryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box {
-                        TextButton(
-                            onClick = { showSubjectMenu = true },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                        ) {
-                            Text("Subject: $currentSub", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        DropdownMenu(expanded = showSubjectMenu, onDismissRequest = { showSubjectMenu = false }) {
-                            state.subjects.forEach { sub ->
-                                DropdownMenuItem(
-                                    text = { Text(sub.name) },
-                                    onClick = {
-                                        showSubjectMenu = false
-                                        vm.selectMarksClassAndSubject(state.selectedClassId, sub.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        "$currentSub (Max ${activeSchedule.maxMarks.toInt()})",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     GuruPillBadge(
                         if (state.marksLocked) "Approved · Locked" else "$enteredStu/$totalStu Entered ($pendingStu Pending)",
                         if (state.marksLocked) g.presentFg else g.warningFg,
@@ -234,8 +263,8 @@ fun TeacherMarksEntryScreen(
                 ) {
                     Text("Roll", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(34.dp))
                     Text("Student", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    Text("AB/EX", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(78.dp), textAlign = TextAlign.Center)
-                    Text("Marks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(68.dp), textAlign = TextAlign.Center)
+                    Text("AB", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+                    Text("Marks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp), textAlign = TextAlign.Center)
                 }
                 HorizontalDivider(color = g.cardBorder)
 
@@ -254,20 +283,13 @@ fun TeacherMarksEntryScreen(
                                 Text(m.fullName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text("Max ${m.maxMarks.toInt()} · Grade ${m.grade}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(end = 4.dp)) {
-                                FilterChip(
-                                    selected = m.isAbsent,
-                                    enabled = !state.marksLocked,
-                                    onClick = { vm.toggleMarkAbsent(m.studentId) },
-                                    label = { Text("AB", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                                )
-                                FilterChip(
-                                    selected = m.isExempted,
-                                    enabled = !state.marksLocked,
-                                    onClick = { vm.toggleMarkExempted(m.studentId) },
-                                    label = { Text("EX", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                                )
-                            }
+                            FilterChip(
+                                selected = m.isAbsent,
+                                enabled = !state.marksLocked,
+                                onClick = { vm.toggleMarkAbsent(m.studentId) },
+                                label = { Text("AB", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
                             OutlinedTextField(
                                 value = when {
                                     m.isAbsent -> "AB"
@@ -279,7 +301,7 @@ fun TeacherMarksEntryScreen(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
-                                modifier = Modifier.width(68.dp)
+                                modifier = Modifier.width(72.dp)
                             )
                         }
                         HorizontalDivider(color = g.cardBorder.copy(alpha = 0.5f))
@@ -287,7 +309,7 @@ fun TeacherMarksEntryScreen(
                 }
             }
 
-            // Bottom Save Draft & Submit Marks Buttons
+            // Bottom Save Draft & Submit to Portal Buttons
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = vm::saveMarksDraftLocally,
@@ -320,7 +342,7 @@ fun TeacherMarksEntryScreen(
             onDismissRequest = { showPublishConfirm = false },
             title = { Text("Submit Marks to Portal?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Submitting $enteredCount/${state.marksRows.size} scores for $currentClass-$currentSec ($currentSub) sends marks to Admin for result publishing.")
+                Text("Submitting $enteredCount/${state.marksRows.size} scores for $currentClassLabel ($currentSub) sends marks to Admin for result publishing.")
             },
             confirmButton = {
                 Button(onClick = {
@@ -331,25 +353,6 @@ fun TeacherMarksEntryScreen(
             dismissButton = {
                 TextButton(onClick = { showPublishConfirm = false }) { Text("Cancel") }
             }
-        )
-    }
-
-    if (showCreateTestDialog) {
-        var name by remember { mutableStateOf("") }
-        var dt by remember { mutableStateOf(LocalDate.now().plusDays(5).toString()) }
-        AlertDialog(
-            onDismissRequest = { showCreateTestDialog = false },
-            title = { Text("Schedule New Unit / Class Test", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Test Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = dt, onValueChange = { dt = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                Button(onClick = { vm.createTest(name, "unit", dt); showCreateTestDialog = false }, enabled = name.isNotBlank()) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { showCreateTestDialog = false }) { Text("Cancel") } }
         )
     }
 }

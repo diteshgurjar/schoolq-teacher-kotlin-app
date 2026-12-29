@@ -126,6 +126,7 @@ data class TeacherUiState(
     val exams: List<ExamSummary> = emptyList(),
     val examSchedules: List<ExamScheduleRow> = emptyList(),
     val selectedExamId: Int = 0,
+    val selectedMarksScheduleId: Int = 0,
     val hasUnsavedMarks: Boolean = false,
     val marksLocked: Boolean = false,
     val marksSearchQuery: String = "",
@@ -244,21 +245,14 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             when (route) {
                 TeacherSubRoute.MARKS_ENTRY, TeacherSubRoute.UPCOMING_EXAMS -> {
-                    if (_uiState.value.exams.isEmpty() || _uiState.value.examSchedules.isEmpty()) {
-                        val (exList, schedList) = repo.fetchExamsAndSchedules()
-                        _uiState.update {
-                            it.copy(
-                                exams = exList.ifEmpty { it.exams },
-                                examSchedules = schedList,
-                                selectedExamId = it.selectedExamId.takeIf { id -> id > 0 } ?: exList.firstOrNull()?.id ?: 0
-                            )
-                        }
-                    }
-                    if (route == TeacherSubRoute.MARKS_ENTRY) {
-                        val s = _uiState.value
-                        if (s.selectedExamId > 0 && s.selectedClassId > 0 && s.selectedSubjectId > 0) {
-                            loadExamMarks(s.selectedExamId)
-                        }
+                    val (exList, schedList) = repo.fetchExamsAndSchedules()
+                    _uiState.update {
+                        it.copy(
+                            exams = exList.ifEmpty { it.exams },
+                            examSchedules = schedList,
+                            selectedExamId = it.selectedExamId.takeIf { id -> id > 0 } ?: exList.firstOrNull()?.id ?: 0,
+                            selectedMarksScheduleId = if (route == TeacherSubRoute.MARKS_ENTRY) 0 else it.selectedMarksScheduleId
+                        )
                     }
                 }
                 TeacherSubRoute.STUDENT_DIRECTORY -> loadDirectoryStudents(
@@ -659,6 +653,17 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (cid > 0 && secId > 0) {
                     loadClassStudents(cid, secId)
+                    val attAllowed = (dashPair?.first?.attendanceClasses?.isNotEmpty() == true) ||
+                        (_uiState.value.session.user.role != "teacher")
+                    if (attAllowed) {
+                        launch { faceEngine.ensureInitialized() }
+                        launch {
+                            when (val fr = repo.fetchClassFaceRoster(cid, secId)) {
+                                is ApiResult.Success -> _uiState.update { it.copy(faceRoster = fr.data) }
+                                is ApiResult.Failure -> Unit
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -939,6 +944,7 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 selectedExamId = sc.examId,
+                selectedMarksScheduleId = sc.id,
                 selectedClassId = sc.classId,
                 selectedSectionId = if (sc.sectionId > 0) sc.sectionId else it.selectedSectionId,
                 selectedSubjectId = sc.subjectId,
@@ -946,6 +952,10 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         loadExamMarks(sc.examId)
+    }
+
+    fun clearSelectedMarksSchedule() {
+        _uiState.update { it.copy(selectedMarksScheduleId = 0, hasUnsavedMarks = false) }
     }
 
     fun updateMarksSearch(q: String) {
@@ -1059,12 +1069,17 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             when (val r = repo.saveMarks(st.selectedExamId, st.selectedClassId, st.selectedSubjectId, st.marksRows, saveMode = "publish")) {
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
-                is ApiResult.Success -> _uiState.update { cur ->
-                    cur.copy(
-                        hasUnsavedMarks = false,
-                        marksRows = cur.marksRows.map { it.copy(isDraft = false) },
-                        actionMessage = r.data
-                    )
+                is ApiResult.Success -> {
+                    val (exList, schedList) = repo.fetchExamsAndSchedules()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            hasUnsavedMarks = false,
+                            marksRows = cur.marksRows.map { it.copy(isDraft = false, approvalStatus = "submitted") },
+                            exams = exList.ifEmpty { cur.exams },
+                            examSchedules = schedList.ifEmpty { cur.examSchedules },
+                            actionMessage = r.data
+                        )
+                    }
                 }
             }
         }

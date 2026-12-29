@@ -179,7 +179,10 @@ fun TeacherSalarySlipScreen(
             onBack = onBack
         )
 
-        if (!state.session.user.permissions.hasAny("salary.self", "salary.view")) {
+        val canViewOwnSalary = state.session.user.role in setOf(
+            "teacher", "principal", "vice_principal", "accountant", "librarian", "driver", "school_admin", "super_admin"
+        ) || state.session.user.permissions.hasAny("salary.self", "salary.view")
+        if (!canViewOwnSalary) {
             Box(Modifier.padding(16.dp)) {
                 EmptyStateCard("Salary Slips Restricted", "Salary slip access is not enabled for your account.", Icons.Outlined.Lock)
             }

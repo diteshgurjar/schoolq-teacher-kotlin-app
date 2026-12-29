@@ -663,10 +663,10 @@ fun TeacherFaceScanAttendanceScreen(
         }
     }
 
-    // Auto-ready for next student(s) in ~1 sec after each match
+    // Auto-ready for next student(s) in <1 sec after each match
     LaunchedEffect(submittedForVerify, state.isVerifyingFace, state.faceMatchSuccess, state.faceMatchError) {
         if (submittedForVerify && !state.isVerifyingFace && (!state.faceMatchSuccess.isNullOrBlank() || !state.faceMatchError.isNullOrBlank())) {
-            kotlinx.coroutines.delay(1100)
+            kotlinx.coroutines.delay(650)
             submittedForVerify = false
             stableFrames = 0
             scanProgress = 0f
