@@ -39,10 +39,30 @@ class EncryptedTokenStore(context: Context, appClient: AppClientId) {
     fun getRefreshToken(): String = prefs.getString(KEY_REFRESH_TOKEN, "").orEmpty()
     fun getServerUrl(): String = prefs.getString(KEY_SERVER_URL, "").orEmpty()
     fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, false)
+    fun isPushAlertsEnabled(): Boolean = prefs.getBoolean(KEY_PUSH_ALERTS, true)
+    fun isRememberMe(): Boolean = prefs.getBoolean(KEY_REMEMBER_ME, true)
+    fun getRememberedIdentifier(): String = prefs.getString(KEY_REMEMBERED_ID, "").orEmpty()
 
     fun setDarkTheme(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
     }
+
+    fun setPushAlertsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PUSH_ALERTS, enabled).apply()
+    }
+
+    fun saveRememberedLogin(remember: Boolean, identifier: String) {
+        prefs.edit()
+            .putBoolean(KEY_REMEMBER_ME, remember)
+            .putString(KEY_REMEMBERED_ID, if (remember) identifier.trim() else "")
+            .apply()
+    }
+
+    fun saveOfflineCache(key: String, payload: String) {
+        prefs.edit().putString("offline_cache_$key", payload).apply()
+    }
+
+    fun loadOfflineCache(key: String): String = prefs.getString("offline_cache_$key", "").orEmpty()
 
     fun saveServerUrl(url: String) {
         prefs.edit().putString(KEY_SERVER_URL, InputValidator.normalizeBaseUrl(url)).apply()
@@ -113,9 +133,15 @@ class EncryptedTokenStore(context: Context, appClient: AppClientId) {
     fun clearSession() {
         val savedUrl = getServerUrl()
         val dark = isDarkTheme()
+        val remember = isRememberMe()
+        val rememberedId = getRememberedIdentifier()
+        val pushEnabled = isPushAlertsEnabled()
         prefs.edit().clear()
             .putString(KEY_SERVER_URL, savedUrl)
             .putBoolean(KEY_DARK_THEME, dark)
+            .putBoolean(KEY_REMEMBER_ME, remember)
+            .putString(KEY_REMEMBERED_ID, rememberedId)
+            .putBoolean(KEY_PUSH_ALERTS, pushEnabled)
             .apply()
     }
 
@@ -125,6 +151,9 @@ class EncryptedTokenStore(context: Context, appClient: AppClientId) {
         const val KEY_EXPIRES_AT = "expires_at"
         const val KEY_SERVER_URL = "server_url"
         const val KEY_DARK_THEME = "dark_theme"
+        const val KEY_PUSH_ALERTS = "push_alerts"
+        const val KEY_REMEMBER_ME = "remember_me"
+        const val KEY_REMEMBERED_ID = "remembered_id"
         const val KEY_IS_DEMO = "is_demo"
         const val KEY_SCHOOL_ID = "school_id"
         const val KEY_SCHOOL_NAME = "school_name"

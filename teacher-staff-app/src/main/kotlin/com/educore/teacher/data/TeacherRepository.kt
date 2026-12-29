@@ -35,28 +35,57 @@ class TeacherRepository(private val api: ApiClient) {
         )
     }
 
-    suspend fun sendLoginOtp(serverUrl: String, identifier: String, channel: String = "whatsapp"): ApiResult<String> {
+    suspend fun sendLoginOtp(serverUrl: String, identifier: String, channel: String = "whatsapp"): ApiResult<OtpDispatchResult> {
         val p = JSONObject()
             .put("identifier", identifier.trim())
             .put("portal", "staff")
             .put("channel", channel)
         return when (val r = api.publicPost(serverUrl, "auth.php?action=send_login_otp", p)) {
             is ApiResult.Failure -> r
-            is ApiResult.Success -> ApiResult.Success(r.data.optStr("message", "OTP dispatched."))
+            is ApiResult.Success -> ApiResult.Success(
+                OtpDispatchResult(
+                    channel = r.data.optStr("channel", channel),
+                    maskedTarget = r.data.optStr("masked_target", identifier.trim()),
+                    maskedEmail = r.data.optStr("masked_email"),
+                    emailFallbackAvailable = r.data.optBoolSafe("email_fallback_available"),
+                    cooldownSeconds = r.data.optIntSafe("cooldown", 45),
+                    message = r.data.optStr("message", "OTP dispatched.")
+                )
+            )
         }
     }
 
     suspend fun verifyLoginOtp(serverUrl: String, identifier: String, otp: String): ApiResult<SessionState> =
         api.verifyLoginOtp(serverUrl, identifier, otp, portal = "staff")
 
-    suspend fun sendForgotOtp(serverUrl: String, identifier: String, channel: String = "auto"): ApiResult<String> {
+    suspend fun sendForgotOtp(serverUrl: String, identifier: String, channel: String = "auto"): ApiResult<OtpDispatchResult> {
         val p = JSONObject()
             .put("identifier", identifier.trim())
             .put("portal", "staff")
             .put("channel", channel)
         return when (val r = api.publicPost(serverUrl, "auth.php?action=forgot_otp", p)) {
             is ApiResult.Failure -> r
-            is ApiResult.Success -> ApiResult.Success(r.data.optStr("message", "Verification OTP sent if your account exists."))
+            is ApiResult.Success -> ApiResult.Success(
+                OtpDispatchResult(
+                    channel = r.data.optStr("channel", channel),
+                    maskedTarget = r.data.optStr("masked_target", identifier.trim()),
+                    maskedEmail = r.data.optStr("masked_email"),
+                    emailFallbackAvailable = r.data.optBoolSafe("email_fallback_available"),
+                    cooldownSeconds = r.data.optIntSafe("cooldown", 45),
+                    message = r.data.optStr("message", "Verification OTP sent if your account exists.")
+                )
+            )
+        }
+    }
+
+    suspend fun verifyResetOtp(serverUrl: String, identifier: String, otp: String): ApiResult<String> {
+        val p = JSONObject()
+            .put("identifier", identifier.trim())
+            .put("portal", "staff")
+            .put("otp", otp.trim())
+        return when (val r = api.publicPost(serverUrl, "auth.php?action=verify_reset_otp", p)) {
+            is ApiResult.Failure -> r
+            is ApiResult.Success -> ApiResult.Success(r.data.optStr("message", "OTP verified."))
         }
     }
 

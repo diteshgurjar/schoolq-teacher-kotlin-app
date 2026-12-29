@@ -68,19 +68,8 @@ class MainActivity : ComponentActivity() {
 
                         if (!state.session.isAuthenticated) {
                             TeacherLoginScreen(
-                                defaultServerUrl = state.session.serverUrl,
-                                branding = state.branding,
-                                isLoading = state.isLoading,
-                                errorMessage = state.errorMessage,
-                                actionMessage = state.actionMessage,
-                                otpChallengeIdentifier = state.otpChallengeIdentifier,
-                                onLogin = { url, id, pass -> vm.login(url, id, pass) },
-                                onSendLoginOtp = { url, id, ch -> vm.sendLoginOtp(url, id, ch) },
-                                onVerifyLoginOtp = { url, id, otp -> vm.verifyLoginOtp(url, id, otp) },
-                                onForgotOtp = { url, id -> vm.requestForgotOtp(url, id) },
-                                onResetPasswordWithOtp = { url, id, otp, p1, p2 ->
-                                    vm.resetPasswordWithOtp(url, id, otp, p1, p2)
-                                }
+                                uiState = state,
+                                vm = vm
                             )
                         } else {
                             TeacherShell(state = state, vm = vm)

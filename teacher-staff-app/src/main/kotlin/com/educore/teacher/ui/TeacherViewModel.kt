@@ -15,6 +15,9 @@ import com.educore.core.model.SubjectOption
 import com.educore.core.network.ApiClient
 import com.educore.core.network.ApiResult
 import com.educore.core.security.EncryptedTokenStore
+import com.educore.core.security.optBoolSafe
+import com.educore.core.security.optIntSafe
+import com.educore.core.security.optStr
 import com.educore.teacher.data.ChatGroupRow
 import com.educore.teacher.data.ChatMessageRow
 import com.educore.teacher.data.ClassStudentRow
@@ -22,11 +25,14 @@ import com.educore.teacher.data.DailyDiaryRow
 import com.educore.teacher.data.ExamScheduleRow
 import com.educore.teacher.data.ExamSummary
 import com.educore.teacher.data.FaceCandidate
+import com.educore.teacher.data.ForgotPasswordUiState
 import com.educore.teacher.data.HomeworkItem
 import com.educore.teacher.data.HomeworkSubmissionRow
 import com.educore.teacher.data.LeaveRow
 import com.educore.teacher.data.LessonPlanRow
+import com.educore.teacher.data.LoginMode
 import com.educore.teacher.data.MarkEntryRow
+import com.educore.teacher.data.OtpAuthUiState
 import com.educore.teacher.data.SalarySlipRow
 import com.educore.teacher.data.SchoolBrandingInfo
 import com.educore.teacher.data.SyllabusTopicRow
@@ -75,6 +81,11 @@ enum class TeacherSubRoute(val title: String) {
 data class TeacherUiState(
     val session: SessionState = SessionState(serverUrl = TeacherViewModel.DEFAULT_SERVER_URL),
     val branding: SchoolBrandingInfo = SchoolBrandingInfo(),
+    val loginMode: LoginMode = LoginMode.WHATSAPP_OTP,
+    val rememberMe: Boolean = true,
+    val rememberedIdentifier: String = "",
+    val otpLogin: OtpAuthUiState = OtpAuthUiState(),
+    val forgotPassword: ForgotPasswordUiState = ForgotPasswordUiState(),
     val darkTheme: Boolean = false,
     val activeTab: TeacherTab = TeacherTab.HOME,
     val subRoute: TeacherSubRoute = TeacherSubRoute.NONE,
@@ -82,7 +93,6 @@ data class TeacherUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val actionMessage: String? = null,
-    val otpChallengeIdentifier: String? = null,
     val dashboard: TeacherDashboardData = TeacherDashboardData(),
     val classes: List<ClassOption> = emptyList(),
     val sections: List<SectionOption> = emptyList(),
@@ -134,6 +144,8 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { cur ->
             TeacherUiState(
                 darkTheme = tokenStore.isDarkTheme(),
+                rememberMe = tokenStore.isRememberMe(),
+                rememberedIdentifier = tokenStore.getRememberedIdentifier(),
                 branding = cur.branding,
                 session = SessionState(serverUrl = tokenStore.getServerUrl().ifBlank { DEFAULT_SERVER_URL }),
                 errorMessage = "Session expired. Please sign in again."
@@ -145,10 +157,14 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
 
     private var searchJob: Job? = null
     private var chatPollJob: Job? = null
+    private var otpTimerJob: Job? = null
+    private var forgotTimerJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         TeacherUiState(
             darkTheme = tokenStore.isDarkTheme(),
+            rememberMe = tokenStore.isRememberMe(),
+            rememberedIdentifier = tokenStore.getRememberedIdentifier(),
             session = SessionState(serverUrl = tokenStore.getServerUrl().ifBlank { DEFAULT_SERVER_URL })
         )
     )
@@ -317,10 +333,43 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(errorMessage = null, actionMessage = null) }
     }
 
-    fun login(serverUrl: String, identifier: String, password: String) {
-        val url = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
+    fun setLoginMode(mode: LoginMode) {
+        _uiState.update {
+            it.copy(
+                loginMode = mode,
+                errorMessage = null,
+                actionMessage = null,
+                otpLogin = it.otpLogin.copy(error = null)
+            )
+        }
+    }
+
+    fun setRememberMe(remember: Boolean) {
+        tokenStore.saveRememberedLogin(remember, _uiState.value.rememberedIdentifier)
+        _uiState.update { it.copy(rememberMe = remember) }
+    }
+
+    fun login(identifier: String, password: String) {
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
+        if (identifier.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter your Teacher ID, mobile, or email.") }
+            return
+        }
+        if (password.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter your password.") }
+            return
+        }
+        if (_uiState.value.isLoading) return
+        tokenStore.saveRememberedLogin(_uiState.value.rememberMe, identifier)
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    actionMessage = null,
+                    rememberedIdentifier = if (it.rememberMe) identifier.trim() else ""
+                )
+            }
             when (val res = apiClient.login(url, identifier.trim(), password, portal = "staff")) {
                 is ApiResult.Failure -> _uiState.update { it.copy(isLoading = false, errorMessage = res.message) }
                 is ApiResult.Success -> {
@@ -339,42 +388,91 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun sendLoginOtp(serverUrl: String, identifier: String, channel: String = "whatsapp") {
-        val url = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
-        if (identifier.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Enter registered mobile number or Employee ID.") }
+    fun updateOtpMobile(mobile: String) {
+        val digits = mobile.filter { it.isDigit() }.take(10)
+        _uiState.update { it.copy(otpLogin = it.otpLogin.copy(identifier = digits, error = null)) }
+    }
+
+    fun backToOtpPhoneStep() {
+        _uiState.update { it.copy(otpLogin = it.otpLogin.copy(step = 1, error = null, info = null)) }
+    }
+
+    fun sendWhatsAppLoginOtp(channel: String = "whatsapp") {
+        val mobile = _uiState.value.otpLogin.identifier.trim()
+        if (mobile.length < 10) {
+            _uiState.update { it.copy(otpLogin = it.otpLogin.copy(error = "Enter a valid 10-digit WhatsApp mobile number.")) }
             return
         }
+        if (_uiState.value.otpLogin.isSending) return
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionMessage = null) }
-            when (val r = repo.sendLoginOtp(url, identifier, channel)) {
-                is ApiResult.Failure -> _uiState.update { it.copy(isLoading = false, errorMessage = r.message) }
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        otpChallengeIdentifier = identifier.trim(),
-                        actionMessage = r.data
-                    )
+            _uiState.update { it.copy(otpLogin = it.otpLogin.copy(isSending = true, error = null, info = null)) }
+            when (val r = repo.sendLoginOtp(url, mobile, channel)) {
+                is ApiResult.Success -> {
+                    val res = r.data
+                    _uiState.update {
+                        it.copy(
+                            otpLogin = it.otpLogin.copy(
+                                isSending = false,
+                                step = 2,
+                                channel = res.channel,
+                                maskedTarget = res.maskedTarget,
+                                maskedEmail = res.maskedEmail,
+                                emailFallbackAvailable = res.emailFallbackAvailable,
+                                cooldownSeconds = res.cooldownSeconds.coerceAtLeast(30),
+                                info = res.message,
+                                error = null
+                            )
+                        )
+                    }
+                    startOtpCooldown(res.cooldownSeconds.coerceAtLeast(30))
+                }
+                is ApiResult.Failure -> {
+                    val payload = r.payload
+                    val notLinked = payload?.optBoolSafe("not_linked") == true || r.httpCode == 404
+                    val emailAvail = payload?.optBoolSafe("email_fallback_available") == true
+                    val maskedEmail = payload?.optStr("masked_email").orEmpty()
+                    val cooldown = payload?.optIntSafe("cooldown") ?: 0
+                    val msg = if (notLinked && channel == "whatsapp") {
+                        "This WhatsApp number is not linked with your school record. Please contact school administration."
+                    } else r.message
+                    _uiState.update {
+                        it.copy(
+                            otpLogin = it.otpLogin.copy(
+                                isSending = false,
+                                error = msg,
+                                emailFallbackAvailable = emailAvail,
+                                maskedEmail = maskedEmail,
+                                cooldownSeconds = cooldown
+                            )
+                        )
+                    }
+                    if (cooldown > 0) startOtpCooldown(cooldown)
                 }
             }
         }
     }
 
-    fun verifyLoginOtp(serverUrl: String, identifier: String, otp: String) {
-        val url = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
-        if (otp.trim().length < 4) {
-            _uiState.update { it.copy(errorMessage = "Enter valid OTP received on WhatsApp/Email.") }
+    fun verifyWhatsAppLoginOtp(otpCode: String) {
+        val code = otpCode.filter { it.isDigit() }
+        if (code.length != 6) {
+            _uiState.update { it.copy(otpLogin = it.otpLogin.copy(error = "Enter the 6-digit OTP sent to you.")) }
             return
         }
+        if (_uiState.value.otpLogin.isVerifying) return
+        val mobile = _uiState.value.otpLogin.identifier.trim()
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionMessage = null) }
-            when (val res = repo.verifyLoginOtp(url, identifier, otp)) {
-                is ApiResult.Failure -> _uiState.update { it.copy(isLoading = false, errorMessage = res.message) }
+            _uiState.update { it.copy(otpLogin = it.otpLogin.copy(isVerifying = true, error = null)) }
+            when (val res = repo.verifyLoginOtp(url, mobile, code)) {
+                is ApiResult.Failure -> _uiState.update {
+                    it.copy(otpLogin = it.otpLogin.copy(isVerifying = false, error = res.message))
+                }
                 is ApiResult.Success -> {
+                    otpTimerJob?.cancel()
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
-                            otpChallengeIdentifier = null,
+                            otpLogin = OtpAuthUiState(),
                             session = res.data,
                             branding = it.branding.copy(schoolName = res.data.school.name.ifBlank { it.branding.schoolName }),
                             activeTab = TeacherTab.HOME,
@@ -387,34 +485,124 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun requestForgotOtp(serverUrl: String, identifier: String) {
-        val url = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
-        if (identifier.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Enter Employee ID, email, or mobile first to receive OTP.") }
-            return
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionMessage = null) }
-            when (val r = repo.sendForgotOtp(url, identifier)) {
-                is ApiResult.Failure -> _uiState.update { it.copy(isLoading = false, errorMessage = r.message) }
-                is ApiResult.Success -> _uiState.update { it.copy(isLoading = false, actionMessage = r.data) }
+    private fun startOtpCooldown(seconds: Int) {
+        otpTimerJob?.cancel()
+        otpTimerJob = viewModelScope.launch {
+            var rem = seconds
+            while (rem > 0) {
+                delay(1000L)
+                rem--
+                _uiState.update { it.copy(otpLogin = it.otpLogin.copy(cooldownSeconds = rem)) }
             }
         }
     }
 
-    fun resetPasswordWithOtp(
-        serverUrl: String,
-        identifier: String,
-        otp: String,
-        newPassword: String,
-        confirmPassword: String
-    ) {
-        val url = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
+    fun openForgotPassword(prefill: String = "") {
+        _uiState.update {
+            it.copy(forgotPassword = ForgotPasswordUiState(isOpen = true, step = 1, identifier = prefill.trim()))
+        }
+    }
+
+    fun closeForgotPassword() {
+        forgotTimerJob?.cancel()
+        _uiState.update { it.copy(forgotPassword = ForgotPasswordUiState()) }
+    }
+
+    fun sendForgotOtp(identifier: String, channel: String = "auto") {
+        val clean = identifier.trim()
+        if (clean.isBlank()) {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(error = "Enter your registered mobile number, email, or Teacher ID.")) }
+            return
+        }
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionMessage = null) }
-            when (val r = repo.resetPasswordWithOtp(url, identifier, otp, newPassword, confirmPassword)) {
-                is ApiResult.Failure -> _uiState.update { it.copy(isLoading = false, errorMessage = r.message) }
-                is ApiResult.Success -> _uiState.update { it.copy(isLoading = false, actionMessage = r.data) }
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(isBusy = true, identifier = clean, error = null)) }
+            when (val r = repo.sendForgotOtp(url, clean, channel)) {
+                is ApiResult.Success -> {
+                    val res = r.data
+                    _uiState.update {
+                        it.copy(
+                            forgotPassword = it.forgotPassword.copy(
+                                isBusy = false,
+                                step = 2,
+                                channel = res.channel,
+                                maskedTarget = res.maskedTarget,
+                                maskedEmail = res.maskedEmail,
+                                emailFallbackAvailable = res.emailFallbackAvailable,
+                                cooldownSeconds = res.cooldownSeconds.coerceAtLeast(30),
+                                info = res.message
+                            )
+                        )
+                    }
+                    startForgotCooldown(res.cooldownSeconds.coerceAtLeast(30))
+                }
+                is ApiResult.Failure -> {
+                    val payload = r.payload
+                    _uiState.update {
+                        it.copy(
+                            forgotPassword = it.forgotPassword.copy(
+                                isBusy = false,
+                                error = r.message,
+                                emailFallbackAvailable = payload?.optBoolSafe("email_fallback_available") == true,
+                                maskedEmail = payload?.optStr("masked_email").orEmpty(),
+                                cooldownSeconds = payload?.optIntSafe("cooldown") ?: 0
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun verifyForgotOtpStep(otpCode: String) {
+        val code = otpCode.filter { it.isDigit() }
+        if (code.length != 6) {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(error = "Enter the 6-digit OTP.")) }
+            return
+        }
+        val fp = _uiState.value.forgotPassword
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
+        viewModelScope.launch {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(isBusy = true, error = null)) }
+            when (val r = repo.verifyResetOtp(url, fp.identifier, code)) {
+                is ApiResult.Failure -> _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(isBusy = false, error = r.message)) }
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(forgotPassword = it.forgotPassword.copy(isBusy = false, step = 3, otpCode = code, info = r.data))
+                }
+            }
+        }
+    }
+
+    fun submitNewPasswordFromReset(newPassword: String, confirmPassword: String) {
+        if (newPassword.length < 6) {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(error = "New password must be at least 6 characters.")) }
+            return
+        }
+        if (newPassword != confirmPassword) {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(error = "Passwords do not match.")) }
+            return
+        }
+        val fp = _uiState.value.forgotPassword
+        val url = _uiState.value.session.serverUrl.trim().ifBlank { DEFAULT_SERVER_URL }
+        viewModelScope.launch {
+            _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(isBusy = true, error = null)) }
+            when (val r = repo.resetPasswordWithOtp(url, fp.identifier, fp.otpCode, newPassword, confirmPassword)) {
+                is ApiResult.Failure -> _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(isBusy = false, error = r.message)) }
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(forgotPassword = it.forgotPassword.copy(isBusy = false, step = 4, info = r.data))
+                }
+            }
+        }
+    }
+
+    private fun startForgotCooldown(seconds: Int) {
+        forgotTimerJob?.cancel()
+        forgotTimerJob = viewModelScope.launch {
+            var rem = seconds
+            while (rem > 0) {
+                delay(1000L)
+                rem--
+                _uiState.update { it.copy(forgotPassword = it.forgotPassword.copy(cooldownSeconds = rem)) }
             }
         }
     }

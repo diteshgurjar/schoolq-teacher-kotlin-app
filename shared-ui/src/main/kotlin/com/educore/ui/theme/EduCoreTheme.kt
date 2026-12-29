@@ -27,13 +27,16 @@ object EduColors {
     val Indigo = Color(0xFF4338CA)
     val Blue = Color(0xFF2563EB)
     val AcademicTeal = Color(0xFF0F766E)
+    val DriverNavy = Color(0xFF0F2744)
+    val DriverRoyalBlue = Color(0xFF1555ED)
     val DriverSlate = Color(0xFF1E293B)
     val DriverAmber = Color(0xFFEA580C)
+    val WhatsAppGreen = Color(0xFF0B8A3E)
 
-    val LightBackground = Color(0xFFF6F7FB)
+    val LightBackground = Color(0xFFF6F8FC)
     val LightSurface = Color(0xFFFFFFFF)
     val LightSurfaceAlt = Color(0xFFEEF2F7)
-    val LightText = Color(0xFF172033)
+    val LightText = Color(0xFF0F172A)
     val LightTextMuted = Color(0xFF5B657A)
     val LightOutline = Color(0xFFDCE3EE)
 
@@ -75,17 +78,17 @@ fun EduCoreTheme(
     val primaryLight = when (flavor) {
         BrandFlavor.ADMIN -> EduColors.Indigo
         BrandFlavor.TEACHER -> EduColors.AcademicTeal
-        BrandFlavor.DRIVER -> EduColors.DriverSlate
+        BrandFlavor.DRIVER -> EduColors.DriverRoyalBlue
     }
     val secondaryLight = when (flavor) {
         BrandFlavor.ADMIN -> EduColors.Blue
         BrandFlavor.TEACHER -> EduColors.Blue
-        BrandFlavor.DRIVER -> EduColors.DriverAmber
+        BrandFlavor.DRIVER -> EduColors.DriverNavy
     }
     val primaryDark = when (flavor) {
         BrandFlavor.ADMIN -> Color(0xFF818CF8)
         BrandFlavor.TEACHER -> Color(0xFF2DD4BF)
-        BrandFlavor.DRIVER -> Color(0xFFFB923C)
+        BrandFlavor.DRIVER -> Color(0xFF60A5FA)
     }
 
     val colors = if (darkTheme) {

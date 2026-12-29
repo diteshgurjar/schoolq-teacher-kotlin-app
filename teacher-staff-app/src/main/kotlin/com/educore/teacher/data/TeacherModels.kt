@@ -1,5 +1,48 @@
 package com.educore.teacher.data
 
+enum class LoginMode {
+    WHATSAPP_OTP,
+    PASSWORD
+}
+
+data class OtpDispatchResult(
+    val channel: String,
+    val maskedTarget: String,
+    val maskedEmail: String,
+    val emailFallbackAvailable: Boolean,
+    val cooldownSeconds: Int,
+    val message: String
+)
+
+data class OtpAuthUiState(
+    val identifier: String = "",
+    val step: Int = 1, // 1 = enter phone, 2 = enter OTP
+    val channel: String = "whatsapp",
+    val maskedTarget: String = "",
+    val maskedEmail: String = "",
+    val emailFallbackAvailable: Boolean = false,
+    val cooldownSeconds: Int = 0,
+    val isSending: Boolean = false,
+    val isVerifying: Boolean = false,
+    val error: String? = null,
+    val info: String? = null
+)
+
+data class ForgotPasswordUiState(
+    val isOpen: Boolean = false,
+    val step: Int = 1, // 1 = identifier, 2 = OTP, 3 = new password, 4 = success
+    val identifier: String = "",
+    val channel: String = "auto",
+    val maskedTarget: String = "",
+    val maskedEmail: String = "",
+    val emailFallbackAvailable: Boolean = false,
+    val cooldownSeconds: Int = 0,
+    val otpCode: String = "",
+    val isBusy: Boolean = false,
+    val error: String? = null,
+    val info: String? = null
+)
+
 data class SchoolBrandingInfo(
     val schoolName: String = "School Faculty Portal",
     val tagline: String = "",
