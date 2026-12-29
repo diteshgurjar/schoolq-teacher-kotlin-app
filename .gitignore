@@ -1,0 +1,22 @@
+# Environments & Secrets
+.env
+*.env
+!.env.example
+
+# Android Signing & Local Config
+*.jks
+*.keystore
+*.p12
+key.properties
+local.properties
+google-services.json
+
+# Build Artifacts & Caches
+.gradle/
+.kotlin/
+*/build/
+build/
+.idea/
+*.apk
+*.aab
+*.log

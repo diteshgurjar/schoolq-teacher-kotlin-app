@@ -1,0 +1,326 @@
+package com.educore.teacher.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.educore.teacher.ui.theme.LocalGuruColors
+
+/**
+ * GuruTrack Deep Navy Header matching the reference screens cleanly across edge-to-edge devices.
+ */
+@Composable
+fun GuruTopHeader(
+    title: String,
+    subtitle: String? = null,
+    showBack: Boolean = false,
+    onBack: () -> Unit = {},
+    unreadAlerts: Int = 0,
+    onNotificationsClick: (() -> Unit)? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+    bottomContent: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    val g = LocalGuruColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(g.headerGradientStart, g.headerGradientEnd)
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (trailingContent != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, content = trailingContent)
+                }
+                if (onNotificationsClick != null) {
+                    IconButton(onClick = onNotificationsClick, modifier = Modifier.size(38.dp)) {
+                        BadgedBox(
+                            badge = {
+                                if (unreadAlerts > 0) {
+                                    Badge(containerColor = Color(0xFFEF4444)) {
+                                        Text(if (unreadAlerts > 9) "9+" else "$unreadAlerts", fontSize = 9.sp, color = Color.White)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Outlined.Notifications,
+                                contentDescription = "Notifications",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (bottomContent != null) {
+                Spacer(Modifier.height(10.dp))
+                bottomContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun GuruCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = LocalGuruColors.current.cardBorder,
+    padding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val border = BorderStroke(1.dp, borderColor)
+    val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val elev = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    if (onClick != null) {
+        Card(onClick = onClick, modifier = modifier, shape = shape, border = border, colors = colors, elevation = elev) {
+            Column(modifier = Modifier.padding(padding), content = content)
+        }
+    } else {
+        Card(modifier = modifier, shape = shape, border = border, colors = colors, elevation = elev) {
+            Column(modifier = Modifier.padding(padding), content = content)
+        }
+    }
+}
+
+@Composable
+fun GuruPillBadge(
+    label: String,
+    fgColor: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = bgColor,
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Text(
+            text = label,
+            color = fgColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+fun GuruSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val g = LocalGuruColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = g.mutedTileBg,
+        border = BorderStroke(1.dp, g.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onSelect(idx) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    shadowElevation = if (selected) 1.dp else 0.dp
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                        textAlign = TextAlign.Center,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GuruDashboardTile(
+    title: String,
+    icon: ImageVector,
+    iconTint: Color,
+    badgeCount: Int = 0,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val g = LocalGuruColors.current
+    GuruCard(
+        modifier = modifier,
+        padding = 12.dp,
+        onClick = onClick
+    ) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(iconTint.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = title,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (badgeCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = g.absentFg,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(20.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text("$badgeCount", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GuruInitialsAvatar(
+    name: String,
+    size: Dp = 48.dp,
+    containerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+    contentColor: Color = MaterialTheme.colorScheme.primary
+) {
+    val initials = name.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() && !it.endsWith(".") }
+        .take(2)
+        .joinToString("") { it.first().uppercaseChar().toString() }
+        .ifBlank { "T" }
+
+    Surface(
+        modifier = Modifier.size(size),
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(1.5.dp, contentColor.copy(alpha = 0.25f))
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+                text = initials,
+                color = contentColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.36f).sp
+            )
+        }
+    }
+}

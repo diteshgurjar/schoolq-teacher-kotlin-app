@@ -1,0 +1,40 @@
+name: Teacher App CI
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-teacher-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run Shared & Teacher Tests + Build Debug APK
+        run: gradle :shared-core:test :teacher-staff-app:testDebugUnitTest :teacher-staff-app:assembleDebug --no-daemon --stacktrace
+      - name: Rename Teacher APK
+        run: cp teacher-staff-app/build/outputs/apk/debug/teacher-staff-app-debug.apk School-Teacher-App-debug.apk
+      - name: Upload Teacher Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-teacher-debug-apk
+          path: School-Teacher-App-debug.apk
+      - name: Publish Teacher APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: School Teacher App v1.0.${{ github.run_number }}
+          body: Automated build of School Teacher & Faculty Android App (${{ github.sha }})
+          files: School-Teacher-App-debug.apk
+          prerelease: false
+          make_latest: true
