@@ -626,9 +626,11 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                 val dashPair = (dashRes as? ApiResult.Success)?.data
                 val assigned = dashPair?.first?.assignedSubjects.orEmpty()
                 val cid = _uiState.value.selectedClassId.takeIf { it > 0 }
+                    ?: dashPair?.first?.defaultClassId?.takeIf { it > 0 }
                     ?: assigned.firstOrNull()?.classId
                     ?: classes.firstOrNull()?.id ?: 0
                 val secId = _uiState.value.selectedSectionId.takeIf { it > 0 }
+                    ?: dashPair?.first?.defaultSectionId?.takeIf { it > 0 }
                     ?: assigned.firstOrNull { it.classId == cid }?.sectionId?.takeIf { it > 0 }
                     ?: sections.firstOrNull { it.classId == cid }?.id ?: 0
                 val subId = _uiState.value.selectedSubjectId.takeIf { it > 0 }

@@ -79,6 +79,8 @@ data class AssignedSubjectScope(
 
 data class TeacherDashboardData(
     val assignedClassesCount: Int = 0,
+    val defaultClassId: Int = 0,
+    val defaultSectionId: Int = 0,
     val pendingHomeworkReviews: Int = 0,
     val pendingMarksCount: Int = 0,
     val markedTodayCount: Int = 0,

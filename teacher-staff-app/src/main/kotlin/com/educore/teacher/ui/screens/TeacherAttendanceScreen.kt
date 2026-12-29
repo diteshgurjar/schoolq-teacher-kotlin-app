@@ -113,7 +113,9 @@ fun TeacherAttendanceScreen(
     onBack: () -> Unit
 ) {
     val g = LocalGuruColors.current
-    if (!state.session.user.permissions.hasAny("attendance.mark", "attendance.view", "students.view")) {
+    val hasAttendanceRole = state.session.user.role in setOf("teacher", "principal", "vice_principal", "school_admin", "super_admin") &&
+        (state.dashboard.assignedClassesCount > 0 || state.session.user.role != "teacher")
+    if (!hasAttendanceRole && !state.session.user.permissions.hasAny("attendance.mark", "attendance.view", "students.view")) {
         Column(Modifier.fillMaxSize()) {
             GuruTopHeader(title = "Attendance", showBack = true, onBack = onBack)
             Box(Modifier.padding(16.dp)) {

@@ -234,16 +234,20 @@ class TeacherRepository(private val api: ApiClient) {
                 }
                 val assignedClasses = d.optArr("assigned_classes")
                 val att = d.optJSONObject("self_attendance") ?: JSONObject()
-                val firstClass = if (assignedClasses.length() > 0) {
-                    val fc = assignedClasses.optJSONObject(0)
-                    "${fc?.optStr("class_name").orEmpty()}-${fc?.optStr("section_name").orEmpty()}".trim('-')
+                val firstClassObj = if (assignedClasses.length() > 0) assignedClasses.optJSONObject(0) else null
+                val firstClass = if (firstClassObj != null) {
+                    "${firstClassObj.optStr("class_name")}-${firstClassObj.optStr("section_name")}".trim('-')
                 } else {
                     assignedSubs.firstOrNull()?.let { "${it.className}-${it.sectionName}".trim('-') }.orEmpty()
                 }
+                val defCid = firstClassObj?.optIntSafe("class_id") ?: (assignedSubs.firstOrNull()?.classId ?: 0)
+                val defSecId = firstClassObj?.optIntSafe("section_id") ?: (assignedSubs.firstOrNull()?.sectionId ?: 0)
 
                 ApiResult.Success(
                     TeacherDashboardData(
                         assignedClassesCount = d.optIntSafe("assigned_classes_count", assignedClasses.length()),
+                        defaultClassId = defCid,
+                        defaultSectionId = defSecId,
                         pendingHomeworkReviews = d.optIntSafe("pending_hw_reviews", d.optIntSafe("pending_homework_reviews")),
                         pendingMarksCount = d.optIntSafe("pending_marks_count"),
                         markedTodayCount = d.optIntSafe("students_marked_today"),
