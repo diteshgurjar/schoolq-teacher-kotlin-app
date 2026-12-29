@@ -84,9 +84,16 @@ data class AttendanceClassScope(
     val sectionName: String
 )
 
+data class FaceRosterResponse(
+    val unchanged: Boolean = false,
+    val rosterHash: String = "",
+    val faces: List<FaceCandidate> = emptyList()
+)
+
 data class TeacherDashboardData(
     val assignedClassesCount: Int = 0,
     val attendanceClasses: List<AttendanceClassScope> = emptyList(),
+    val staffPhotoUrl: String = "",
     val defaultClassId: Int = 0,
     val defaultSectionId: Int = 0,
     val pendingHomeworkReviews: Int = 0,

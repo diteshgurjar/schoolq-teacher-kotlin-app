@@ -294,12 +294,73 @@ fun GuruDashboardTile(
     }
 }
 
+private object TeacherAvatarCache {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(48)
+    fun get(url: String): android.graphics.Bitmap? = cache.get(url)
+    fun put(url: String, bmp: android.graphics.Bitmap) { cache.put(url, bmp) }
+}
+
+@Composable
+fun rememberTeacherRemoteBitmap(photoUrl: String?): androidx.compose.ui.graphics.ImageBitmap? {
+    val raw = photoUrl?.trim()?.replace("\\", "/").orEmpty()
+    if (raw.isBlank() || raw.equals("null", ignoreCase = true)) return null
+    val normalized = when {
+        raw.startsWith("https://") -> raw
+        raw.startsWith("http://") -> if (raw.contains("onrender.com")) raw.replaceFirst("http://", "https://") else raw
+        raw.startsWith("/") -> "https://schoolq-erp-api.onrender.com$raw"
+        else -> "https://schoolq-erp-api.onrender.com/$raw"
+    }.replace(" ", "%20")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var bitmap by androidx.compose.runtime.remember(normalized) {
+        androidx.compose.runtime.mutableStateOf(TeacherAvatarCache.get(normalized)?.let { androidx.compose.ui.graphics.asImageBitmap(it) })
+    }
+    androidx.compose.runtime.LaunchedEffect(normalized) {
+        if (bitmap == null) {
+            val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val cacheDir = java.io.File(context.cacheDir, "img_cache").apply { mkdirs() }
+                    val key = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(normalized.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                    val diskFile = java.io.File(cacheDir, "$key.img")
+                    val bytes = if (diskFile.exists() && diskFile.length() > 0L) {
+                        diskFile.readBytes()
+                    } else {
+                        val conn = (java.net.URL(normalized).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            instanceFollowRedirects = true
+                        }
+                        conn.inputStream.use { it.readBytes() }.also { downloaded ->
+                            if (downloaded.isNotEmpty()) diskFile.writeBytes(downloaded)
+                        }
+                    }
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                        sample *= 2
+                    }
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                TeacherAvatarCache.put(normalized, loaded)
+                bitmap = androidx.compose.ui.graphics.asImageBitmap(loaded)
+            }
+        }
+    }
+    return bitmap
+}
+
 @Composable
 fun GuruInitialsAvatar(
     name: String,
     size: Dp = 48.dp,
     containerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
-    contentColor: Color = MaterialTheme.colorScheme.primary
+    contentColor: Color = MaterialTheme.colorScheme.primary,
+    photoUrl: String? = null
 ) {
     val initials = name.trim()
         .split(Regex("\\s+"))
@@ -307,6 +368,7 @@ fun GuruInitialsAvatar(
         .take(2)
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifBlank { "T" }
+    val remoteBmp = rememberTeacherRemoteBitmap(photoUrl)
 
     Surface(
         modifier = Modifier.size(size),
@@ -314,13 +376,22 @@ fun GuruInitialsAvatar(
         color = containerColor,
         border = BorderStroke(1.5.dp, contentColor.copy(alpha = 0.25f))
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Text(
-                text = initials,
-                color = contentColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.36f).sp
+        if (remoteBmp != null) {
+            androidx.compose.foundation.Image(
+                bitmap = remoteBmp,
+                contentDescription = name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
+        } else {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Text(
+                    text = initials,
+                    color = contentColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (size.value * 0.36f).sp
+                )
+            }
         }
     }
 }

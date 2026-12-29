@@ -294,10 +294,7 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                     launch { faceEngine.ensureInitialized() }
                     val s = _uiState.value
                     if (s.selectedClassId > 0 && s.selectedSectionId > 0) {
-                        when (val fr = repo.fetchClassFaceRoster(s.selectedClassId, s.selectedSectionId)) {
-                            is ApiResult.Success -> _uiState.update { it.copy(faceRoster = fr.data) }
-                            is ApiResult.Failure -> Unit
-                        }
+                        ensureFaceRosterLoaded(s.selectedClassId, s.selectedSectionId)
                     }
                 }
                 else -> Unit
@@ -679,12 +676,7 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                         (_uiState.value.session.user.role != "teacher")
                     if (attAllowed) {
                         launch { faceEngine.ensureInitialized() }
-                        launch {
-                            when (val fr = repo.fetchClassFaceRoster(cid, secId)) {
-                                is ApiResult.Success -> _uiState.update { it.copy(faceRoster = fr.data) }
-                                is ApiResult.Failure -> Unit
-                            }
-                        }
+                        launch { ensureFaceRosterLoaded(cid, secId) }
                     }
                 }
             }
@@ -759,6 +751,66 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    private var syncedFaceRosterKey: String = ""
+
+    private suspend fun ensureFaceRosterLoaded(cid: Int, secId: Int) {
+        val key = "$cid:$secId"
+        if (syncedFaceRosterKey == key && _uiState.value.faceRoster.isNotEmpty()) return
+        val prefs = getApplication<Application>().getSharedPreferences("teacher_face_roster_cache", android.content.Context.MODE_PRIVATE)
+        val cachedHash = prefs.getString("hash_$key", "").orEmpty()
+        val cachedJson = prefs.getString("data_$key", "").orEmpty()
+        if (_uiState.value.faceRoster.isEmpty() && cachedJson.isNotBlank()) {
+            val cachedList = parseCachedFaceRoster(cachedJson)
+            if (cachedList.isNotEmpty()) {
+                _uiState.update { it.copy(faceRoster = cachedList) }
+            }
+        }
+        when (val fr = repo.fetchClassFaceRoster(cid, secId, sinceHash = cachedHash)) {
+            is ApiResult.Success -> {
+                syncedFaceRosterKey = key
+                if (!fr.data.unchanged) {
+                    _uiState.update { it.copy(faceRoster = fr.data.faces) }
+                    prefs.edit()
+                        .putString("hash_$key", fr.data.rosterHash)
+                        .putString("data_$key", serializeFaceRoster(fr.data.faces))
+                        .apply()
+                }
+            }
+            is ApiResult.Failure -> Unit
+        }
+    }
+
+    private fun serializeFaceRoster(list: List<FaceCandidate>): String {
+        val arr = org.json.JSONArray()
+        for (f in list) {
+            val dArr = org.json.JSONArray().apply { f.descriptor.forEach { put(it) } }
+            arr.put(
+                org.json.JSONObject()
+                    .put("id", f.studentId)
+                    .put("r", f.rollNo)
+                    .put("a", f.admissionNo)
+                    .put("n", f.fullName)
+                    .put("d", dArr)
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun parseCachedFaceRoster(raw: String): List<FaceCandidate> = runCatching {
+        val arr = org.json.JSONArray(raw)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            val dArr = o.getJSONArray("d")
+            FaceCandidate(
+                studentId = o.getInt("id"),
+                rollNo = o.optString("r"),
+                admissionNo = o.optString("a"),
+                fullName = o.optString("n"),
+                descriptor = List(dArr.length()) { k -> dArr.getDouble(k) }
+            )
+        }
+    }.getOrDefault(emptyList())
 
     fun clearFaceFeedback() {
         _uiState.update { it.copy(faceMatchError = null, faceMatchSuccess = null) }

@@ -87,7 +87,11 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GuruInitialsAvatar(name = user.fullName.ifBlank { "Faculty Member" }, size = 50.dp)
+                        GuruInitialsAvatar(
+                            name = user.fullName.ifBlank { "Faculty Member" },
+                            size = 50.dp,
+                            photoUrl = state.dashboard.staffPhotoUrl.ifBlank { user.avatarUrl }
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

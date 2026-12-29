@@ -139,7 +139,7 @@ fun TeacherStudentDirectoryScreen(
                             onClick = { vm.openStudentProfile(st) }
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                GuruInitialsAvatar(name = st.fullName, size = 44.dp)
+                                GuruInitialsAvatar(name = st.fullName, size = 44.dp, photoUrl = st.photoUrl)
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(st.fullName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -230,7 +230,7 @@ fun TeacherStudentProfileScreen(
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GuruInitialsAvatar(name = hit.fullName, size = 32.dp)
+                            GuruInitialsAvatar(name = hit.fullName, size = 32.dp, photoUrl = hit.photoUrl)
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(hit.fullName, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -262,7 +262,7 @@ fun TeacherStudentProfileScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        GuruInitialsAvatar(name = student.fullName, size = 76.dp)
+                        GuruInitialsAvatar(name = student.fullName, size = 76.dp, photoUrl = student.photoUrl)
                         Spacer(Modifier.height(10.dp))
                         Text(student.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))

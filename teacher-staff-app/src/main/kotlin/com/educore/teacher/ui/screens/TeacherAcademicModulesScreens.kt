@@ -668,7 +668,11 @@ fun TeacherProfileScreen(
             item {
                 GuruCard(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GuruInitialsAvatar(name = u.fullName.ifBlank { "Faculty Member" }, size = 60.dp)
+                        GuruInitialsAvatar(
+                            name = u.fullName.ifBlank { "Faculty Member" },
+                            size = 60.dp,
+                            photoUrl = state.dashboard.staffPhotoUrl.ifBlank { u.avatarUrl }
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(u.fullName.ifBlank { "Faculty Member" }, fontWeight = FontWeight.Bold, fontSize = 16.5.sp)

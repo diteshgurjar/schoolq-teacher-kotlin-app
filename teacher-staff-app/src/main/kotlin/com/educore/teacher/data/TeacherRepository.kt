@@ -258,6 +258,7 @@ class TeacherRepository(private val api: ApiClient) {
                     TeacherDashboardData(
                         assignedClassesCount = d.optIntSafe("assigned_classes_count", assignedClasses.length()),
                         attendanceClasses = attendanceClasses,
+                        staffPhotoUrl = d.optJSONObject("staff")?.optStr("photo_url").orEmpty(),
                         defaultClassId = defCid,
                         defaultSectionId = defSecId,
                         pendingHomeworkReviews = d.optIntSafe("pending_hw_reviews", d.optIntSafe("pending_homework_reviews")),
@@ -350,10 +351,12 @@ class TeacherRepository(private val api: ApiClient) {
             }
         }
 
-    suspend fun fetchClassFaceRoster(classId: Int, sectionId: Int): ApiResult<List<FaceCandidate>> =
-        when (val res = api.getJson("teacher.php?action=class_face_roster&class_id=$classId&section_id=$sectionId")) {
+    suspend fun fetchClassFaceRoster(classId: Int, sectionId: Int, sinceHash: String = ""): ApiResult<FaceRosterResponse> =
+        when (val res = api.getJson("teacher.php?action=class_face_roster&class_id=$classId&section_id=$sectionId&since_hash=$sinceHash")) {
             is ApiResult.Failure -> res
             is ApiResult.Success -> {
+                val unchanged = res.data.optBoolSafe("unchanged", false)
+                val hash = res.data.optStr("roster_hash")
                 val arr = res.data.optArr("faces")
                 val out = buildList {
                     for (i in 0 until arr.length()) {
@@ -372,7 +375,7 @@ class TeacherRepository(private val api: ApiClient) {
                         }
                     }
                 }
-                ApiResult.Success(out)
+                ApiResult.Success(FaceRosterResponse(unchanged = unchanged, rosterHash = hash, faces = out))
             }
         }
 
