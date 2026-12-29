@@ -1,8 +1,18 @@
 package com.educore.teacher.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -301,7 +311,7 @@ private object TeacherAvatarCache {
 }
 
 @Composable
-fun rememberTeacherRemoteBitmap(photoUrl: String?): androidx.compose.ui.graphics.ImageBitmap? {
+fun rememberTeacherRemoteBitmap(photoUrl: String?): ImageBitmap? {
     val raw = photoUrl?.trim()?.replace("\\", "/").orEmpty()
     if (raw.isBlank() || raw.equals("null", ignoreCase = true)) return null
     val normalized = when {
@@ -310,11 +320,11 @@ fun rememberTeacherRemoteBitmap(photoUrl: String?): androidx.compose.ui.graphics
         raw.startsWith("/") -> "https://schoolq-erp-api.onrender.com$raw"
         else -> "https://schoolq-erp-api.onrender.com/$raw"
     }.replace(" ", "%20")
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var bitmap by androidx.compose.runtime.remember(normalized) {
-        androidx.compose.runtime.mutableStateOf(TeacherAvatarCache.get(normalized)?.let { androidx.compose.ui.graphics.asImageBitmap(it) })
+    val context = LocalContext.current
+    var bitmap by remember(normalized) {
+        mutableStateOf(TeacherAvatarCache.get(normalized)?.asImageBitmap())
     }
-    androidx.compose.runtime.LaunchedEffect(normalized) {
+    LaunchedEffect(normalized) {
         if (bitmap == null) {
             val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
@@ -347,7 +357,7 @@ fun rememberTeacherRemoteBitmap(photoUrl: String?): androidx.compose.ui.graphics
             }
             if (loaded != null) {
                 TeacherAvatarCache.put(normalized, loaded)
-                bitmap = androidx.compose.ui.graphics.asImageBitmap(loaded)
+                bitmap = loaded.asImageBitmap()
             }
         }
     }
