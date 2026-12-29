@@ -126,6 +126,8 @@ data class TeacherUiState(
     val examSchedules: List<ExamScheduleRow> = emptyList(),
     val selectedExamId: Int = 0,
     val hasUnsavedMarks: Boolean = false,
+    val marksLocked: Boolean = false,
+    val marksSearchQuery: String = "",
     val marksRows: List<MarkEntryRow> = emptyList(),
     val syllabusTopics: List<SyllabusTopicRow> = emptyList(),
     val lessonPlans: List<LessonPlanRow> = emptyList(),
@@ -863,19 +865,39 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         loadExamMarks(_uiState.value.selectedExamId)
     }
 
+    fun loadScheduleForMarks(sc: ExamScheduleRow) {
+        _uiState.update {
+            it.copy(
+                selectedExamId = sc.examId,
+                selectedClassId = sc.classId,
+                selectedSectionId = if (sc.sectionId > 0) sc.sectionId else it.selectedSectionId,
+                selectedSubjectId = sc.subjectId,
+                subRoute = TeacherSubRoute.MARKS_ENTRY
+            )
+        }
+        loadExamMarks(sc.examId)
+    }
+
+    fun updateMarksSearch(q: String) {
+        _uiState.update { it.copy(marksSearchQuery = q) }
+    }
+
     fun loadExamMarks(examId: Int) {
         _uiState.update { it.copy(selectedExamId = examId, hasUnsavedMarks = false) }
         val st = _uiState.value
         if (examId <= 0 || st.selectedClassId <= 0 || st.selectedSubjectId <= 0) return
         viewModelScope.launch {
             when (val r = repo.fetchExamMarks(examId, st.selectedClassId, st.selectedSubjectId)) {
-                is ApiResult.Success -> _uiState.update { it.copy(marksRows = r.data, hasUnsavedMarks = false) }
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(marksRows = r.data.first, marksLocked = r.data.second, hasUnsavedMarks = false)
+                }
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
             }
         }
     }
 
     fun updateMarkValue(studentId: Int, rawInput: String) {
+        if (_uiState.value.marksLocked) return
         val clean = rawInput.filter { it.isDigit() || it == '.' }
         _uiState.update { cur ->
             cur.copy(
@@ -889,7 +911,7 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                         } else clean
                         val effVal = clampedStr.toDoubleOrNull() ?: 0.0
                         val grade = TeacherRepository.computeGradeLabel(effVal, row.maxMarks, isAbsent = false)
-                        row.copy(obtainedMarks = clampedStr, isAbsent = false, grade = grade)
+                        row.copy(obtainedMarks = clampedStr, isAbsent = false, isExempted = false, grade = grade)
                     }
                 }
             )
@@ -897,6 +919,7 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleMarkAbsent(studentId: Int) {
+        if (_uiState.value.marksLocked) return
         _uiState.update { cur ->
             cur.copy(
                 hasUnsavedMarks = true,
@@ -906,8 +929,30 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                         val nextAbs = !row.isAbsent
                         row.copy(
                             isAbsent = nextAbs,
+                            isExempted = false,
                             obtainedMarks = if (nextAbs) "" else row.obtainedMarks,
                             grade = if (nextAbs) "AB" else TeacherRepository.computeGradeLabel(row.obtainedMarks.toDoubleOrNull() ?: 0.0, row.maxMarks, false)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleMarkExempted(studentId: Int) {
+        if (_uiState.value.marksLocked) return
+        _uiState.update { cur ->
+            cur.copy(
+                hasUnsavedMarks = true,
+                marksRows = cur.marksRows.map { row ->
+                    if (row.studentId != studentId) row
+                    else {
+                        val nextEx = !row.isExempted
+                        row.copy(
+                            isExempted = nextEx,
+                            isAbsent = false,
+                            obtainedMarks = if (nextEx) "" else row.obtainedMarks,
+                            grade = if (nextEx) "EX" else TeacherRepository.computeGradeLabel(row.obtainedMarks.toDoubleOrNull() ?: 0.0, row.maxMarks, false)
                         )
                     }
                 }

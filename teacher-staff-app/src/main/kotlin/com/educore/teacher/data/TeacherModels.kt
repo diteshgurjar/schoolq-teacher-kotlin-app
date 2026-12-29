@@ -199,13 +199,21 @@ data class ExamScheduleRow(
     val examId: Int,
     val examName: String,
     val classId: Int,
+    val sectionId: Int = 0,
     val subjectId: Int,
     val className: String,
+    val sectionName: String = "",
     val subjectName: String,
     val examDate: String,
     val timeRange: String,
+    val shiftName: String = "1st Shift",
     val roomNo: String,
-    val maxMarks: Double
+    val maxMarks: Double,
+    val status: String = "upcoming",
+    val totalStudents: Int = 0,
+    val enteredCount: Int = 0,
+    val pendingCount: Int = 0,
+    val approvalStatus: String = "pending"
 )
 
 data class MarkEntryRow(
@@ -215,9 +223,11 @@ data class MarkEntryRow(
     val maxMarks: Double,
     val obtainedMarks: String,
     val isAbsent: Boolean,
+    val isExempted: Boolean = false,
     val grade: String,
     val remarks: String,
-    val isDraft: Boolean = false
+    val isDraft: Boolean = false,
+    val approvalStatus: String = "draft"
 )
 
 data class SyllabusTopicRow(

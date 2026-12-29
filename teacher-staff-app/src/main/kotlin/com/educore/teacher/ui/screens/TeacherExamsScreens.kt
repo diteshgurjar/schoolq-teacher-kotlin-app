@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -171,8 +172,19 @@ fun TeacherMarksEntryScreen(
                 }
             }
 
-            // Subject Marks Table Card (Matches Screenshot 3 Middle Card)
+            // Subject Marks Table Card
             GuruCard(modifier = Modifier.weight(1f), padding = 12.dp) {
+                val totalStu = state.marksRows.size
+                val enteredStu = state.marksRows.count { it.isAbsent || it.isExempted || it.obtainedMarks.isNotBlank() }
+                val pendingStu = (totalStu - enteredStu).coerceAtLeast(0)
+                val filteredMarks = remember(state.marksRows, state.marksSearchQuery) {
+                    val q = state.marksSearchQuery.trim()
+                    if (q.isBlank()) state.marksRows
+                    else state.marksRows.filter {
+                        it.fullName.contains(q, ignoreCase = true) || it.rollNo.contains(q, ignoreCase = true)
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -198,9 +210,20 @@ fun TeacherMarksEntryScreen(
                             }
                         }
                     }
-                    GuruPillBadge("Assigned Subject Only", g.warningFg, g.warningBg)
+                    GuruPillBadge(
+                        if (state.marksLocked) "Approved · Locked" else "$enteredStu/$totalStu Entered ($pendingStu Pending)",
+                        if (state.marksLocked) g.presentFg else g.warningFg,
+                        if (state.marksLocked) g.presentBg else g.warningBg
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = state.marksSearchQuery,
+                    onValueChange = vm::updateMarksSearch,
+                    placeholder = { Text("Search student name or roll no...", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                )
 
                 // Table Column Headers
                 Row(
@@ -209,10 +232,10 @@ fun TeacherMarksEntryScreen(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Roll", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(38.dp))
+                    Text("Roll", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(34.dp))
                     Text("Student", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    Text("AB", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp), textAlign = TextAlign.Center)
-                    Text("Marks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(74.dp), textAlign = TextAlign.Center)
+                    Text("AB/EX", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(78.dp), textAlign = TextAlign.Center)
+                    Text("Marks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(68.dp), textAlign = TextAlign.Center)
                 }
                 HorizontalDivider(color = g.cardBorder)
 
@@ -221,30 +244,42 @@ fun TeacherMarksEntryScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(vertical = 6.dp)
                 ) {
-                    items(state.marksRows, key = { it.studentId }) { m ->
+                    items(filteredMarks, key = { it.studentId }) { m ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(m.rollNo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(38.dp))
+                            Text(m.rollNo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(34.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(m.fullName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(m.fullName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text("Max ${m.maxMarks.toInt()} · Grade ${m.grade}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            FilterChip(
-                                selected = m.isAbsent,
-                                onClick = { vm.toggleMarkAbsent(m.studentId) },
-                                label = { Text("AB", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(end = 4.dp)) {
+                                FilterChip(
+                                    selected = m.isAbsent,
+                                    enabled = !state.marksLocked,
+                                    onClick = { vm.toggleMarkAbsent(m.studentId) },
+                                    label = { Text("AB", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                )
+                                FilterChip(
+                                    selected = m.isExempted,
+                                    enabled = !state.marksLocked,
+                                    onClick = { vm.toggleMarkExempted(m.studentId) },
+                                    label = { Text("EX", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
                             OutlinedTextField(
-                                value = if (m.isAbsent) "AB" else m.obtainedMarks,
+                                value = when {
+                                    m.isAbsent -> "AB"
+                                    m.isExempted -> "EX"
+                                    else -> m.obtainedMarks
+                                },
                                 onValueChange = { vm.updateMarkValue(m.studentId, it) },
-                                enabled = !m.isAbsent,
+                                enabled = !m.isAbsent && !m.isExempted && !state.marksLocked,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.Bold),
-                                modifier = Modifier.width(72.dp)
+                                modifier = Modifier.width(68.dp)
                             )
                         }
                         HorizontalDivider(color = g.cardBorder.copy(alpha = 0.5f))
@@ -252,10 +287,11 @@ fun TeacherMarksEntryScreen(
                 }
             }
 
-            // Bottom Save Draft & Publish to Portal Buttons (Matches Screenshot 3)
+            // Bottom Save Draft & Submit Marks Buttons
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = vm::saveMarksDraftLocally,
+                    enabled = !state.marksLocked && state.marksRows.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
@@ -265,14 +301,14 @@ fun TeacherMarksEntryScreen(
                 }
                 Button(
                     onClick = { showPublishConfirm = true },
-                    enabled = state.marksRows.isNotEmpty(),
+                    enabled = !state.marksLocked && state.marksRows.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
                 ) {
-                    Text("Publish to Portal", fontWeight = FontWeight.Bold)
+                    Text(if (state.marksLocked) "Approved & Locked" else "Submit Marks", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -335,18 +371,21 @@ fun TeacherUpcomingExamsScreen(
     var filterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Upcoming, 2=Conducted
     var showScheduleModal by remember { mutableStateOf(false) }
 
-    val filteredExams = remember(state.exams, filterMode) {
+    val filteredSchedules = remember(state.examSchedules, filterMode) {
         when (filterMode) {
-            1 -> state.exams.filter { !it.isConducted }
-            2 -> state.exams.filter { it.isConducted }
-            else -> state.exams
+            1 -> state.examSchedules.filter { it.status == "upcoming" }
+            2 -> state.examSchedules.filter { it.status == "today" }
+            3 -> state.examSchedules.filter { it.status == "completed" }
+            4 -> state.examSchedules.filter { it.pendingCount > 0 || it.enteredCount == 0 }
+            5 -> state.examSchedules.filter { it.enteredCount > 0 && it.pendingCount == 0 }
+            else -> state.examSchedules
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = "Upcoming Exams",
-            subtitle = "$currentClass-$currentSec · $currentSub",
+            title = "Examinations",
+            subtitle = "$currentClass-$currentSec · Assigned Subjects",
             showBack = true,
             onBack = onBack
         )
@@ -357,11 +396,19 @@ fun TeacherUpcomingExamsScreen(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Upcoming Exams Schedule", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Assigned Examinations", fontSize = 15.sp, fontWeight = FontWeight.Bold)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("All (${state.exams.size})", "Upcoming", "Completed").forEachIndexed { idx, lbl ->
-                    FilterChip(selected = filterMode == idx, onClick = { filterMode = idx }, label = { Text(lbl, fontSize = 11.5.sp) })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val chips = listOf(
+                    "All (${state.examSchedules.size})",
+                    "Upcoming",
+                    "Today's",
+                    "Completed",
+                    "Marks Pending",
+                    "Marks Submitted"
+                )
+                items(chips.size) { idx ->
+                    FilterChip(selected = filterMode == idx, onClick = { filterMode = idx }, label = { Text(chips[idx], fontSize = 11.5.sp) })
                 }
             }
 
@@ -369,37 +416,57 @@ fun TeacherUpcomingExamsScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filteredExams, key = { it.id }) { ex ->
-                    GuruCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(ex.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            if (ex.isConducted) {
-                                GuruPillBadge("Conducted", g.presentFg, g.presentBg)
+                if (filteredSchedules.isEmpty()) {
+                    item {
+                        EmptyStateCard("No Scheduled Papers", "No examination schedules match this filter for your assigned subjects.")
+                    }
+                } else {
+                    items(filteredSchedules, key = { it.id }) { sc ->
+                        val secTag = if (sc.sectionName.isNotBlank()) "-${sc.sectionName}" else ""
+                        GuruCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(sc.examName, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                GuruPillBadge(
+                                    sc.status.replaceFirstChar { it.uppercase() },
+                                    when (sc.status) {
+                                        "completed" -> g.presentFg
+                                        "today" -> g.warningFg
+                                        else -> g.infoFg
+                                    },
+                                    when (sc.status) {
+                                        "completed" -> g.presentBg
+                                        "today" -> g.warningBg
+                                        else -> g.infoBg
+                                    }
+                                )
                             }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${ex.className} · Date: ${ex.startDate} · Time: ${ex.timeRange}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            GuruPillBadge(
-                                label = if (ex.assignedSubjectOnly) "Assigned Subject Only" else "All Subjects",
-                                fgColor = g.warningFg,
-                                bgColor = g.warningBg
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${sc.className}$secTag · ${sc.subjectName}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            TextButton(
-                                onClick = {
-                                    vm.loadExamMarks(ex.id)
-                                    vm.openSubRoute(TeacherSubRoute.MARKS_ENTRY)
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Enter Marks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Date: ${sc.examDate} · ${sc.timeRange} · ${sc.shiftName}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                GuruPillBadge(
+                                    label = "Max ${sc.maxMarks.toInt()} · ${sc.enteredCount}/${sc.totalStudents} Marks",
+                                    fgColor = if (sc.approvalStatus == "approved") g.presentFg else g.warningFg,
+                                    bgColor = if (sc.approvalStatus == "approved") g.presentBg else g.warningBg
+                                )
+                                TextButton(
+                                    onClick = { vm.loadScheduleForMarks(sc) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (sc.approvalStatus == "approved") "View Marks" else "Enter Marks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }

@@ -560,13 +560,21 @@ class TeacherRepository(private val api: ApiClient) {
                 examId = sc.optIntSafe("exam_id"),
                 examName = sc.optStr("exam_name"),
                 classId = sc.optIntSafe("class_id"),
+                sectionId = sc.optIntSafe("section_id"),
                 subjectId = sc.optIntSafe("subject_id"),
                 className = sc.optStr("class_name"),
+                sectionName = sc.optStr("section_name"),
                 subjectName = sc.optStr("subject_name"),
                 examDate = sc.optStr("exam_date"),
                 timeRange = sc.optStr("time_range", "09:00 AM"),
+                shiftName = sc.optStr("shift_name", "1st Shift"),
                 roomNo = sc.optStr("room_no"),
-                maxMarks = sc.optDbl("max_marks", 100.0)
+                maxMarks = sc.optDbl("max_marks", 100.0),
+                status = sc.optStr("status", "upcoming"),
+                totalStudents = sc.optIntSafe("total_students"),
+                enteredCount = sc.optIntSafe("entered_count"),
+                pendingCount = sc.optIntSafe("pending_count"),
+                approvalStatus = sc.optStr("approval_status", "pending")
             )
         }
         return exams to schedules
@@ -593,12 +601,13 @@ class TeacherRepository(private val api: ApiClient) {
         }
     }
 
-    suspend fun fetchExamMarks(examId: Int, classId: Int, subjectId: Int): ApiResult<List<MarkEntryRow>> =
+    suspend fun fetchExamMarks(examId: Int, classId: Int, subjectId: Int): ApiResult<Pair<List<MarkEntryRow>, Boolean>> =
         when (val res = api.getJson("teacher.php?action=exam_marks&exam_id=$examId&class_id=$classId&subject_id=$subjectId")) {
             is ApiResult.Failure -> res
             is ApiResult.Success -> {
                 val arr = res.data.optArr("marks")
-                ApiResult.Success(List(arr.length()) { i ->
+                val locked = res.data.optBoolSafe("is_locked")
+                val rows = List(arr.length()) { i ->
                     val m = arr.optJSONObject(i) ?: JSONObject()
                     MarkEntryRow(
                         studentId = m.optIntSafe("student_id"),
@@ -606,15 +615,18 @@ class TeacherRepository(private val api: ApiClient) {
                         fullName = m.optStr("full_name"),
                         maxMarks = m.optDbl("max_marks", 100.0),
                         obtainedMarks = m.optStr("obtained_marks").let { raw ->
-                            if (raw == "null" || raw == "0.00" && m.optBoolSafe("is_absent")) ""
+                            if (raw == "null" || (raw == "0.00" && (m.optBoolSafe("is_absent") || m.optBoolSafe("is_exempted")))) ""
                             else raw.removeSuffix(".00").removeSuffix(".0")
                         },
                         isAbsent = m.optBoolSafe("is_absent"),
+                        isExempted = m.optBoolSafe("is_exempted"),
                         grade = m.optStr("grade"),
                         remarks = m.optStr("remarks"),
-                        isDraft = m.optBoolSafe("is_draft")
+                        isDraft = m.optBoolSafe("is_draft"),
+                        approvalStatus = m.optStr("approval_status", "draft")
                     )
-                })
+                }
+                ApiResult.Success(rows to locked)
             }
         }
 
@@ -625,8 +637,9 @@ class TeacherRepository(private val api: ApiClient) {
                 JSONObject()
                     .put("student_id", m.studentId)
                     .put("max_marks", m.maxMarks)
-                    .put("obtained_marks", if (m.isAbsent) 0.0 else (m.obtainedMarks.toDoubleOrNull() ?: 0.0))
+                    .put("obtained_marks", if (m.isAbsent || m.isExempted) 0.0 else (m.obtainedMarks.toDoubleOrNull() ?: 0.0))
                     .put("is_absent", m.isAbsent)
+                    .put("is_exempted", m.isExempted)
                     .put("remarks", m.remarks)
             )
         }
