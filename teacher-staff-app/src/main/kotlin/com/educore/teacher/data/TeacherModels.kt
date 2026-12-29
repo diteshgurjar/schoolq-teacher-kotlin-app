@@ -77,8 +77,16 @@ data class AssignedSubjectScope(
     val stream: String = ""
 )
 
+data class AttendanceClassScope(
+    val classId: Int,
+    val sectionId: Int,
+    val className: String,
+    val sectionName: String
+)
+
 data class TeacherDashboardData(
     val assignedClassesCount: Int = 0,
+    val attendanceClasses: List<AttendanceClassScope> = emptyList(),
     val defaultClassId: Int = 0,
     val defaultSectionId: Int = 0,
     val pendingHomeworkReviews: Int = 0,
@@ -215,7 +223,9 @@ data class ExamScheduleRow(
     val totalStudents: Int = 0,
     val enteredCount: Int = 0,
     val pendingCount: Int = 0,
-    val approvalStatus: String = "pending"
+    val approvalStatus: String = "pending",
+    val isCompleted: Boolean = false,
+    val canEnterMarks: Boolean = false
 )
 
 data class MarkEntryRow(

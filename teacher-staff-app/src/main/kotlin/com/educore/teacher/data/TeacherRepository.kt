@@ -233,8 +233,19 @@ class TeacherRepository(private val api: ApiClient) {
                     }
                 }
                 val assignedClasses = d.optArr("assigned_classes")
+                val attClassesArr = d.optArr("attendance_classes")
+                val attendanceClasses = List(attClassesArr.length()) { i ->
+                    val ac = attClassesArr.optJSONObject(i) ?: JSONObject()
+                    AttendanceClassScope(
+                        classId = ac.optIntSafe("class_id"),
+                        sectionId = ac.optIntSafe("section_id"),
+                        className = ac.optStr("class_name"),
+                        sectionName = ac.optStr("section_name")
+                    )
+                }.filter { it.classId > 0 && it.sectionId > 0 }
                 val att = d.optJSONObject("self_attendance") ?: JSONObject()
-                val firstClassObj = if (assignedClasses.length() > 0) assignedClasses.optJSONObject(0) else null
+                val firstAttObj = if (attClassesArr.length() > 0) attClassesArr.optJSONObject(0) else null
+                val firstClassObj = firstAttObj ?: (if (assignedClasses.length() > 0) assignedClasses.optJSONObject(0) else null)
                 val firstClass = if (firstClassObj != null) {
                     "${firstClassObj.optStr("class_name")}-${firstClassObj.optStr("section_name")}".trim('-')
                 } else {
@@ -246,6 +257,7 @@ class TeacherRepository(private val api: ApiClient) {
                 ApiResult.Success(
                     TeacherDashboardData(
                         assignedClassesCount = d.optIntSafe("assigned_classes_count", assignedClasses.length()),
+                        attendanceClasses = attendanceClasses,
                         defaultClassId = defCid,
                         defaultSectionId = defSecId,
                         pendingHomeworkReviews = d.optIntSafe("pending_hw_reviews", d.optIntSafe("pending_homework_reviews")),
@@ -578,7 +590,9 @@ class TeacherRepository(private val api: ApiClient) {
                 totalStudents = sc.optIntSafe("total_students"),
                 enteredCount = sc.optIntSafe("entered_count"),
                 pendingCount = sc.optIntSafe("pending_count"),
-                approvalStatus = sc.optStr("approval_status", "pending")
+                approvalStatus = sc.optStr("approval_status", "pending"),
+                isCompleted = sc.optBoolSafe("is_completed"),
+                canEnterMarks = sc.optBoolSafe("can_enter_marks", sc.optBoolSafe("is_completed"))
             )
         }
         return exams to schedules

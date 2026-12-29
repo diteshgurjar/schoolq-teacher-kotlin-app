@@ -308,7 +308,7 @@ fun TeacherMarksEntryScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
                 ) {
-                    Text(if (state.marksLocked) "Approved & Locked" else "Submit Marks", fontWeight = FontWeight.Bold)
+                    Text(if (state.marksLocked) "Approved & Locked" else "Submit to Portal", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -318,15 +318,15 @@ fun TeacherMarksEntryScreen(
         val enteredCount = state.marksRows.count { it.isAbsent || it.obtainedMarks.isNotBlank() }
         AlertDialog(
             onDismissRequest = { showPublishConfirm = false },
-            title = { Text("Publish Marks to Portal?", fontWeight = FontWeight.Bold) },
+            title = { Text("Submit Marks to Portal?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Publishing $enteredCount/${state.marksRows.size} scores for $currentClass-$currentSec ($currentSub) will update Student & Parent Portals.")
+                Text("Submitting $enteredCount/${state.marksRows.size} scores for $currentClass-$currentSec ($currentSub) sends marks to Admin for result publishing.")
             },
             confirmButton = {
                 Button(onClick = {
                     showPublishConfirm = false
                     vm.saveExamMarks()
-                }) { Text("Confirm Publish") }
+                }) { Text("Submit to Portal") }
             },
             dismissButton = {
                 TextButton(onClick = { showPublishConfirm = false }) { Text("Cancel") }
@@ -459,13 +459,17 @@ fun TeacherUpcomingExamsScreen(
                                     fgColor = if (sc.approvalStatus == "approved") g.presentFg else g.warningFg,
                                     bgColor = if (sc.approvalStatus == "approved") g.presentBg else g.warningBg
                                 )
-                                TextButton(
-                                    onClick = { vm.loadScheduleForMarks(sc) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (sc.approvalStatus == "approved") "View Marks" else "Enter Marks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (sc.canEnterMarks || sc.isCompleted || sc.approvalStatus == "approved") {
+                                    TextButton(
+                                        onClick = { vm.loadScheduleForMarks(sc) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (sc.approvalStatus == "approved") "View Marks" else "Enter Marks", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    GuruPillBadge("Awaiting Admin Completion", g.infoFg, g.infoBg)
                                 }
                             }
                         }

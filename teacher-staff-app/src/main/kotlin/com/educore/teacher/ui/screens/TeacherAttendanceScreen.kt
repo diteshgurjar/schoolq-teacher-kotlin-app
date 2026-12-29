@@ -113,13 +113,13 @@ fun TeacherAttendanceScreen(
     onBack: () -> Unit
 ) {
     val g = LocalGuruColors.current
-    val hasAttendanceRole = state.session.user.role in setOf("teacher", "principal", "vice_principal", "school_admin", "super_admin") &&
-        (state.dashboard.assignedClassesCount > 0 || state.session.user.role != "teacher")
-    if (!hasAttendanceRole && !state.session.user.permissions.hasAny("attendance.mark", "attendance.view", "students.view")) {
+    val hasAttendanceRole = state.session.user.role in setOf("principal", "vice_principal", "school_admin", "super_admin") ||
+        (state.session.user.role == "teacher" && state.dashboard.attendanceClasses.isNotEmpty())
+    if (!hasAttendanceRole) {
         Column(Modifier.fillMaxSize()) {
             GuruTopHeader(title = "Attendance", showBack = true, onBack = onBack)
             Box(Modifier.padding(16.dp)) {
-                EmptyStateCard("Attendance Access Restricted", "Your account role does not include attendance permissions.", Icons.Outlined.Lock)
+                EmptyStateCard("Class Teacher Only", "Only the assigned Class Teacher can access or mark attendance for a class. Contact Admin to assign you as Class Teacher.", Icons.Outlined.Lock)
             }
         }
         return
@@ -535,7 +535,7 @@ fun TeacherFaceScanAttendanceScreen(
     var localNotice by remember { mutableStateOf<String?>(null) }
 
     val frameLock = remember { Any() }
-    var latestCapturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var latestCapturedBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
     var isDisposed by remember { mutableStateOf(false) }
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
 
@@ -566,8 +566,8 @@ fun TeacherFaceScanAttendanceScreen(
             runCatching { detector.close() }
             runCatching { analyzerExecutor.shutdown() }
             synchronized(frameLock) {
-                latestCapturedBitmap?.recycle()
-                latestCapturedBitmap = null
+                latestCapturedBitmaps.forEach { it.recycle() }
+                latestCapturedBitmaps = emptyList()
             }
         }
     }
@@ -589,23 +589,26 @@ fun TeacherFaceScanAttendanceScreen(
                     val input = InputImage.fromMediaImage(mediaImage, rot)
                     detector.process(input)
                         .addOnSuccessListener { faces ->
-                            val valid = faces.firstOrNull { it.boundingBox.width() > 40 && it.boundingBox.height() > 40 }
-                            if (valid != null) {
-                                val crop = runCatching {
+                            val validFaces = faces.filter { it.boundingBox.width() > 36 && it.boundingBox.height() > 36 }.take(4)
+                            if (validFaces.isNotEmpty()) {
+                                val crops = runCatching {
                                     val raw = imageProxy.toBitmap()
                                     val upright = rotateTeacherBitmap(raw, rot.toFloat())
-                                    cropTeacherFace(upright, valid.boundingBox, maxSide = 224)
-                                }.getOrNull()
-                                if (crop != null) {
+                                    validFaces.map { f -> cropTeacherFace(upright, f.boundingBox, maxSide = 224) }
+                                }.getOrNull().orEmpty()
+                                if (crops.isNotEmpty()) {
                                     synchronized(frameLock) {
-                                        if (!isDisposed) latestCapturedBitmap = crop
+                                        if (!isDisposed) {
+                                            latestCapturedBitmaps.forEach { it.recycle() }
+                                            latestCapturedBitmaps = crops
+                                        }
                                     }
                                     mainExecutor.execute {
                                         if (!isDisposed) {
                                             faceDetected = true
                                             localNotice = null
-                                            stableFrames = (stableFrames + 1).coerceAtMost(2)
-                                            scanProgress = (stableFrames / 2f).coerceIn(0.5f, 1f)
+                                            stableFrames = 1
+                                            scanProgress = 1f
                                         }
                                     }
                                 }
@@ -613,8 +616,8 @@ fun TeacherFaceScanAttendanceScreen(
                                 mainExecutor.execute {
                                     if (!isDisposed) {
                                         faceDetected = false
-                                        stableFrames = (stableFrames - 1).coerceAtLeast(0)
-                                        scanProgress = (stableFrames / 2f).coerceIn(0f, 1f)
+                                        stableFrames = 0
+                                        scanProgress = 0f
                                     }
                                 }
                             }
@@ -634,16 +637,16 @@ fun TeacherFaceScanAttendanceScreen(
 
     fun triggerCapture() {
         if (submittedForVerify || state.isVerifyingFace) return
-        val jpeg = synchronized(frameLock) { latestCapturedBitmap?.let { encodeTeacherJpeg(it) } }
-        if (jpeg == null || jpeg.isEmpty()) {
-            localNotice = "Hold camera steady for 1 second..."
+        val jpegs = synchronized(frameLock) { latestCapturedBitmaps.mapNotNull { encodeTeacherJpeg(it) }.filter { it.isNotEmpty() } }
+        if (jpegs.isEmpty()) {
+            localNotice = "Hold camera towards student(s)..."
             return
         }
         vm.clearFaceFeedback()
         localNotice = null
         submittedForVerify = true
         scanProgress = 1f
-        vm.verifyFaceAndMarkPresent(jpeg)
+        vm.verifyMultiFacesAndMarkPresent(jpegs)
     }
 
     fun resetForNextStudent() {
@@ -654,9 +657,19 @@ fun TeacherFaceScanAttendanceScreen(
         scanProgress = 0f
     }
 
-    LaunchedEffect(stableFrames, state.faceMatchError, state.faceMatchSuccess, state.isVerifyingFace, submittedForVerify) {
-        if (stableFrames >= 2 && !submittedForVerify && !state.isVerifyingFace && state.faceMatchError.isNullOrBlank() && state.faceMatchSuccess.isNullOrBlank()) {
+    LaunchedEffect(stableFrames, state.isVerifyingFace, submittedForVerify) {
+        if (stableFrames >= 1 && !submittedForVerify && !state.isVerifyingFace) {
             triggerCapture()
+        }
+    }
+
+    // Auto-ready for next student(s) in ~1 sec after each match
+    LaunchedEffect(submittedForVerify, state.isVerifyingFace, state.faceMatchSuccess, state.faceMatchError) {
+        if (submittedForVerify && !state.isVerifyingFace && (!state.faceMatchSuccess.isNullOrBlank() || !state.faceMatchError.isNullOrBlank())) {
+            kotlinx.coroutines.delay(1100)
+            submittedForVerify = false
+            stableFrames = 0
+            scanProgress = 0f
         }
     }
 

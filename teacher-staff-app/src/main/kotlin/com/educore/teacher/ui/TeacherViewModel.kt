@@ -42,6 +42,7 @@ import com.educore.teacher.ui.face.FaceDescriptorEngine
 import com.educore.teacher.ui.face.FaceExtractOutcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -737,54 +738,121 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun verifyFaceAndMarkPresent(jpegBytes: ByteArray) {
+        verifyMultiFacesAndMarkPresent(listOf(jpegBytes))
+    }
+
+    fun verifyMultiFacesAndMarkPresent(crops: List<ByteArray>) {
         val st = _uiState.value
-        if (st.isVerifyingFace) return
+        if (st.isVerifyingFace || crops.isEmpty()) return
         if (st.selectedClassId <= 0 || st.selectedSectionId <= 0) {
             _uiState.update { it.copy(faceMatchError = "Select a class & section before scanning.") }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isVerifyingFace = true, faceMatchError = null, faceMatchSuccess = null) }
-            when (val out = faceEngine.extractDescriptorDetailed(jpegBytes)) {
-                is FaceExtractOutcome.Failure -> {
-                    _uiState.update { it.copy(isVerifyingFace = false, faceMatchError = out.reason) }
+            _uiState.update { it.copy(isVerifyingFace = true, faceMatchError = null) }
+            val roster = _uiState.value.faceRoster
+            if (roster.isEmpty()) {
+                // Fallback to server match for single face if local roster isn't loaded
+                when (val out = faceEngine.extractDescriptorDetailed(crops.first())) {
+                    is FaceExtractOutcome.Failure -> {
+                        _uiState.update { it.copy(isVerifyingFace = false, faceMatchError = out.reason) }
+                    }
+                    is FaceExtractOutcome.Success -> {
+                        when (val res = repo.submitFaceAttendance(st.selectedClassId, st.selectedSectionId, st.attendanceDate, out.descriptor)) {
+                            is ApiResult.Failure -> _uiState.update {
+                                it.copy(isVerifyingFace = false, faceMatchError = res.message)
+                            }
+                            is ApiResult.Success -> {
+                                val (matchedId, msg) = res.data
+                                _uiState.update { cur ->
+                                    cur.copy(
+                                        isVerifyingFace = false,
+                                        faceMatchSuccess = msg,
+                                        attendanceStudents = cur.attendanceStudents.map { row ->
+                                            if (row.id == matchedId) row.copy(status = "present") else row
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                is FaceExtractOutcome.Success -> {
-                    val roster = _uiState.value.faceRoster
-                    if (roster.isNotEmpty()) {
+                return@launch
+            }
+
+            // Local parallel extraction & matching for all faces in frame (~1 sec)
+            val outcomes = coroutineScope {
+                crops.take(4).map { bytes ->
+                    async { faceEngine.extractDescriptorDetailed(bytes) }
+                }.awaitAll()
+            }
+            val matchedCandidates = linkedMapOf<Int, FaceCandidate>()
+            var firstFailure: String? = null
+            for (out in outcomes) {
+                when (out) {
+                    is FaceExtractOutcome.Failure -> if (firstFailure == null) firstFailure = out.reason
+                    is FaceExtractOutcome.Success -> {
+                        var best: FaceCandidate? = null
                         var bestDist = Double.MAX_VALUE
                         for (c in roster) {
                             val d = euclideanDistance(out.descriptor, c.descriptor)
-                            if (d < bestDist) bestDist = d
-                        }
-                        if (bestDist > 0.58) {
-                            _uiState.update {
-                                it.copy(
-                                    isVerifyingFace = false,
-                                    faceMatchError = "Face did not match any enrolled student in this class."
-                                )
+                            if (d < bestDist) {
+                                bestDist = d
+                                best = c
                             }
-                            return@launch
                         }
-                    }
-                    when (val res = repo.submitFaceAttendance(st.selectedClassId, st.selectedSectionId, st.attendanceDate, out.descriptor)) {
-                        is ApiResult.Failure -> _uiState.update {
-                            it.copy(isVerifyingFace = false, faceMatchError = res.message)
-                        }
-                        is ApiResult.Success -> {
-                            val (matchedId, msg) = res.data
-                            _uiState.update { cur ->
-                                cur.copy(
-                                    isVerifyingFace = false,
-                                    faceMatchSuccess = msg,
-                                    attendanceStudents = cur.attendanceStudents.map { row ->
-                                        if (row.id == matchedId) row.copy(status = "present") else row
-                                    }
-                                )
-                            }
+                        if (best != null && bestDist <= 0.58) {
+                            matchedCandidates[best.studentId] = best
                         }
                     }
                 }
+            }
+
+            if (matchedCandidates.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isVerifyingFace = false,
+                        faceMatchError = firstFailure ?: "Face(s) did not match any enrolled student in this class."
+                    )
+                }
+                return@launch
+            }
+
+            val curRows = _uiState.value.attendanceStudents
+            val newlyMarked = matchedCandidates.values.filter { cand ->
+                curRows.none { it.id == cand.studentId && it.status == "present" }
+            }
+            val matchedIds = matchedCandidates.keys
+            val updatedRows = curRows.map { row ->
+                if (row.id in matchedIds) row.copy(status = "present") else row
+            }
+            val labelList = (if (newlyMarked.isNotEmpty()) newlyMarked else matchedCandidates.values.toList())
+                .joinToString(", ") { "${it.rollNo}·${it.fullName}" }
+            val successMsg = if (newlyMarked.isNotEmpty()) {
+                "Marked Present (${newlyMarked.size}): $labelList"
+            } else {
+                "Already Present: $labelList"
+            }
+
+            _uiState.update { cur ->
+                cur.copy(
+                    isVerifyingFace = false,
+                    faceMatchError = null,
+                    faceMatchSuccess = successMsg,
+                    attendanceStudents = updatedRows
+                )
+            }
+
+            // Persist newly marked students in background without blocking next 1-sec scan
+            if (newlyMarked.isNotEmpty()) {
+                val toSync = updatedRows.filter { it.id in newlyMarked.map { n -> n.studentId } }
+                repo.submitAttendance(
+                    classId = st.selectedClassId,
+                    sectionId = st.selectedSectionId,
+                    date = st.attendanceDate,
+                    rows = toSync,
+                    notifyAbsent = false
+                )
             }
         }
     }
