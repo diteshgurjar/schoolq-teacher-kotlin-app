@@ -371,61 +371,74 @@ fun TeacherHomeworkDiaryScreen(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. Class Selector Card
-                Surface(
-                    onClick = { if (distinctClasses.isNotEmpty()) showClassSheet = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, g.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(color = g.infoBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Assignment, null, tint = g.infoFg, modifier = Modifier.size(18.dp))
+                // 1. Class Selector (All assigned classes directly visible as chips)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("1. Select Class (${distinctClasses.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    if (distinctClasses.size > 3) {
+                        TextButton(onClick = { showClassSheet = true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                            Text("All Classes", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                if (distinctClasses.isEmpty()) {
+                    Text("No classes assigned.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(distinctClasses.size) { idx ->
+                            val (cid, cname) = distinctClasses[idx]
+                            val sel = cid == selectedClassId
+                            Surface(
+                                onClick = { selectedClassId = cid },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) g.headerGradientEnd else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (sel) g.headerGradientEnd else g.cardBorder)
+                            ) {
+                                Text(
+                                    text = cname,
+                                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("1. Class (${distinctClasses.size} available)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                            Text(activeClassName, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
 
-                // 2. Subject Selector Card
-                Surface(
-                    onClick = { if (classSubjects.isNotEmpty()) showSubjectSheet = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, g.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(color = g.presentBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = g.presentFg, modifier = Modifier.size(18.dp))
+                // 2. Subject Selector (All assigned subjects for selected class directly visible)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("2. Select Subject * (${classSubjects.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    if (classSubjects.size > 3) {
+                        TextButton(onClick = { showSubjectSheet = true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                            Text("All Subjects", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                if (classSubjects.isEmpty()) {
+                    Text("No subjects assigned to $activeClassName.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(classSubjects.size) { idx ->
+                            val sc = classSubjects[idx]
+                            val sel = idx == chosenScopeIdx
+                            val label = if (sc.sectionName.isNotBlank()) "${sc.subjectName} (${sc.sectionName})" else sc.subjectName
+                            Surface(
+                                onClick = { chosenScopeIdx = idx },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) g.presentFg else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (sel) g.presentFg else g.cardBorder)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("2. Subject *", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                activeScope?.let {
-                                    if (it.sectionName.isNotBlank()) "${it.subjectName} (Sec ${it.sectionName})" else it.subjectName
-                                } ?: "No subjects assigned to this class",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -550,16 +563,16 @@ fun TeacherHomeworkDiaryScreen(
                 }
             }
 
-            Surface(tonalElevation = 3.dp, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+            Surface(tonalElevation = 4.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = { showCreateHw = false },
-                        modifier = Modifier.weight(1f).height(46.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("Cancel", fontWeight = FontWeight.Bold) }
+                    ) { Text("Cancel", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1) }
                     Button(
                         onClick = {
                             val bytes = photoUri?.let { u ->
@@ -594,10 +607,14 @@ fun TeacherHomeworkDiaryScreen(
                             showCreateHw = false
                         },
                         enabled = title.isNotBlank() && activeScope != null,
-                        modifier = Modifier.weight(1f).height(46.dp),
+                        modifier = Modifier.weight(1.3f).height(48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
-                    ) { Text("Publish Homework", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Publish", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
+                    }
                 }
             }
 
