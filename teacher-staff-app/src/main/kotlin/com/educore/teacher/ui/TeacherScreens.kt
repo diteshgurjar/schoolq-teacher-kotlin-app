@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +63,7 @@ fun TeacherShell(state: TeacherUiState, vm: TeacherViewModel) {
                 ) {
                     val navItems = listOf(
                         Triple(TeacherTab.HOME, Icons.Outlined.Home, "Home"),
-                        Triple(TeacherTab.ATTENDANCE, Icons.Outlined.HowToReg, "Attendance"),
+                        Triple(TeacherTab.MESSAGES, Icons.Outlined.Forum, "Messages"),
                         Triple(TeacherTab.EXAMS, Icons.Outlined.EditNote, "Exams"),
                         Triple(TeacherTab.PROFILE, Icons.Outlined.Person, "Profile")
                     )
@@ -94,6 +94,7 @@ fun TeacherShell(state: TeacherUiState, vm: TeacherViewModel) {
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (state.subRoute) {
+                TeacherSubRoute.ATTENDANCE -> TeacherAttendanceScreen(state, vm) { vm.handleBackPress() }
                 TeacherSubRoute.MARKS_ENTRY -> TeacherMarksEntryScreen(state, vm) { vm.handleBackPress() }
                 TeacherSubRoute.UPCOMING_EXAMS -> TeacherUpcomingExamsScreen(state, vm) { vm.handleBackPress() }
                 TeacherSubRoute.STUDENT_DIRECTORY -> TeacherStudentDirectoryScreen(state, vm) { vm.handleBackPress() }
@@ -111,7 +112,7 @@ fun TeacherShell(state: TeacherUiState, vm: TeacherViewModel) {
                 TeacherSubRoute.NONE -> {
                     when (state.activeTab) {
                         TeacherTab.HOME -> TeacherHomeScreen(state, vm)
-                        TeacherTab.ATTENDANCE -> TeacherAttendanceScreen(state, vm) { vm.selectTab(TeacherTab.HOME) }
+                        TeacherTab.MESSAGES -> TeacherChatScreen(state, vm) { vm.selectTab(TeacherTab.HOME) }
                         TeacherTab.EXAMS -> TeacherUpcomingExamsScreen(state, vm) { vm.selectTab(TeacherTab.HOME) }
                         TeacherTab.PROFILE -> TeacherProfileScreen(state, vm)
                     }

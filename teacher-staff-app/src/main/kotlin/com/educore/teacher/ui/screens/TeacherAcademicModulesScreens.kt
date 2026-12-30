@@ -164,7 +164,7 @@ fun TeacherTimetableScreen(
                                 }
                                 Spacer(Modifier.weight(1f))
                                 TextButton(
-                                    onClick = { vm.selectTab(TeacherTab.ATTENDANCE) },
+                                    onClick = { vm.openSubRoute(TeacherSubRoute.ATTENDANCE) },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
                                     Icon(Icons.Outlined.Face, null, modifier = Modifier.size(15.dp))
@@ -1167,45 +1167,63 @@ fun TeacherChatScreen(
     val activeGid = state.activeChatGroupId
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = if (activeGid == null) "Class & Staff Chat" else (state.chatGroups.firstOrNull { it.id == activeGid }?.name ?: "Group Chat"),
-            showBack = true,
+            title = if (activeGid == null) "Messages" else (state.chatGroups.firstOrNull { it.id == activeGid }?.name ?: "Group Chat"),
+            subtitle = if (activeGid == null) "Class & Staff Groups" else "Authorized Faculty & Class Chat",
+            showBack = activeGid != null,
             onBack = { if (activeGid != null) vm.closeChatGroup() else onBack() }
         )
 
         if (activeGid == null) {
             LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (state.chatGroups.isEmpty()) {
-                    item { EmptyStateCard("No Chat Groups", "Class & Faculty groups appear here once configured.") }
+                    item { EmptyStateCard("No Chat Groups", "Your assigned class & staff groups appear here.") }
                 } else {
                     items(state.chatGroups, key = { it.id }) { grp ->
                         GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.openChatGroup(grp.id) }) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(grp.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                GuruInitialsAvatar(name = grp.name, size = 42.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(grp.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(grp.lastMessage.ifBlank { "Tap to open chat" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
                                 if (grp.unreadCount > 0) GuruPillBadge("${grp.unreadCount} new", g.infoFg, g.infoBg)
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(grp.lastMessage, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         } else {
             var msgText by remember { mutableStateOf("") }
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.chatMessages, key = { it.id }) { m ->
-                        GuruCard(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            padding = 12.dp,
-                            containerColor = if (m.isMine) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+                            horizontalArrangement = if (m.isMine) Arrangement.End else Arrangement.Start
                         ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                val senderLabel = if (m.isMine) "You (${m.senderRole.ifBlank { "Faculty" }})" else "${m.senderName} (${m.senderRole})"
-                                Text(senderLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text(m.createdAt, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Surface(
+                                shape = RoundedCornerShape(
+                                    topStart = 14.dp,
+                                    topEnd = 14.dp,
+                                    bottomStart = if (m.isMine) 14.dp else 4.dp,
+                                    bottomEnd = if (m.isMine) 4.dp else 14.dp
+                                ),
+                                color = if (m.isMine) g.headerGradientEnd.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, g.cardBorder),
+                                modifier = Modifier.fillMaxWidth(0.82f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        val senderLabel = if (m.isMine) "You" else "${m.senderName} (${m.senderRole})"
+                                        Text(senderLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text(m.createdAt, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(m.body, fontSize = 13.sp)
+                                }
                             }
-                            Spacer(Modifier.height(3.dp))
-                            Text(m.body, fontSize = 13.sp)
                         }
                     }
                 }
@@ -1216,12 +1234,13 @@ fun TeacherChatScreen(
                         onValueChange = { msgText = it },
                         placeholder = { Text("Type message...") },
                         singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(6.dp))
                     IconButton(
-                        onClick = { vm.sendChatMessage(msgText); msgText = "" },
-                        modifier = Modifier.size(46.dp).background(g.headerGradientEnd, RoundedCornerShape(12.dp))
+                        onClick = { if (msgText.isNotBlank()) { vm.sendChatMessage(msgText); msgText = "" } },
+                        modifier = Modifier.size(46.dp).background(g.headerGradientEnd, RoundedCornerShape(23.dp))
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send", tint = Color.White)
                     }

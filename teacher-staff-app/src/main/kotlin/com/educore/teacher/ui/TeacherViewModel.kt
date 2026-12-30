@@ -58,13 +58,14 @@ import kotlin.math.sqrt
 
 enum class TeacherTab(val label: String) {
     HOME("Home"),
-    ATTENDANCE("Attendance"),
+    MESSAGES("Messages"),
     EXAMS("Exams"),
     PROFILE("Profile")
 }
 
 enum class TeacherSubRoute(val title: String) {
     NONE(""),
+    ATTENDANCE("Attendance"),
     MARKS_ENTRY("Exam Marks Entry"),
     UPCOMING_EXAMS("Upcoming Exams"),
     STUDENT_DIRECTORY("Student Directory"),
@@ -212,20 +213,8 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             when (tab) {
-                TeacherTab.ATTENDANCE -> {
-                    val s = _uiState.value
-                    val attList = s.dashboard.attendanceClasses
-                    if (s.session.user.role == "teacher" && attList.isNotEmpty()) {
-                        val validMatch = attList.any { it.classId == s.selectedClassId && it.sectionId == s.selectedSectionId }
-                        if (!validMatch) {
-                            val first = attList.first()
-                            loadClassStudents(first.classId, first.sectionId)
-                        } else if (s.attendanceStudents.isEmpty()) {
-                            loadClassStudents(s.selectedClassId, s.selectedSectionId)
-                        }
-                    } else if (s.attendanceStudents.isEmpty() && s.selectedClassId > 0 && s.selectedSectionId > 0) {
-                        loadClassStudents(s.selectedClassId, s.selectedSectionId)
-                    }
+                TeacherTab.MESSAGES -> {
+                    _uiState.update { it.copy(chatGroups = repo.fetchChatGroups()) }
                 }
                 TeacherTab.EXAMS -> {
                     if (_uiState.value.exams.isEmpty() || _uiState.value.examSchedules.isEmpty()) {
@@ -258,6 +247,21 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             when (route) {
+                TeacherSubRoute.ATTENDANCE -> {
+                    val s = _uiState.value
+                    val attList = s.dashboard.attendanceClasses
+                    if (s.session.user.role == "teacher" && attList.isNotEmpty()) {
+                        val validMatch = attList.any { it.classId == s.selectedClassId && it.sectionId == s.selectedSectionId }
+                        if (!validMatch) {
+                            val first = attList.first()
+                            loadClassStudents(first.classId, first.sectionId)
+                        } else if (s.attendanceStudents.isEmpty()) {
+                            loadClassStudents(s.selectedClassId, s.selectedSectionId)
+                        }
+                    } else if (s.attendanceStudents.isEmpty() && s.selectedClassId > 0 && s.selectedSectionId > 0) {
+                        loadClassStudents(s.selectedClassId, s.selectedSectionId)
+                    }
+                }
                 TeacherSubRoute.MARKS_ENTRY, TeacherSubRoute.UPCOMING_EXAMS -> {
                     val (exList, schedList) = repo.fetchExamsAndSchedules()
                     _uiState.update {
