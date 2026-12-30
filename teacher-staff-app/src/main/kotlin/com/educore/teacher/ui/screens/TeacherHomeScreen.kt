@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HowToReg
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,9 +57,7 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
     val dash = state.dashboard
     val user = state.session.user
     val unreadCount = state.notifications.count { !it.isRead }
-    val staffNotices = state.notices.filter {
-        it.audience.equals("staff", true) || it.audience.equals("teachers", true) || it.audience.equals("all", true) || it.audience.isBlank()
-    }.ifEmpty { state.notices }
+    val examsList = dash.upcomingExams
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
@@ -73,32 +71,32 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Compact Teacher Profile + Daily Stats Card
-            GuruCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+            // 1. Slimmer Teacher Profile + Inline Stats Card
+            GuruCard(modifier = Modifier.fillMaxWidth(), padding = 9.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GuruInitialsAvatar(
                         name = user.fullName.ifBlank { "Faculty Member" },
-                        size = 44.dp,
+                        size = 38.dp,
                         photoUrl = state.dashboard.staffPhotoUrl.ifBlank { user.avatarUrl }
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = user.fullName.ifBlank { "Faculty Member" },
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = user.roleLabel.ifBlank { dash.primaryClassLabel.ifBlank { "Faculty Member" } },
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -117,14 +115,14 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                     }
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = g.cardBorder)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = g.cardBorder)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HomeStatPill("Today", "${dash.assignedClassesCount} Classes")
+                    HomeStatPill("Classes", "${dash.assignedClassesCount}")
                     VerticalSep()
                     HomeStatPill("Attendance", "${dash.averageAttendancePct}%")
                     VerticalSep()
@@ -184,16 +182,16 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                 }
             }
 
-            // 3. Staff Notices filling remaining Home space
+            // 3. Upcoming Exams filling remaining Home space
             GuruCard(modifier = Modifier.weight(1f).fillMaxWidth(), padding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Staff Notices", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Upcoming Exams", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     TextButton(
-                        onClick = { vm.openSubRoute(TeacherSubRoute.NOTIFICATIONS) },
+                        onClick = { vm.openSubRoute(TeacherSubRoute.UPCOMING_EXAMS) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                     ) {
                         Text("View All", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
@@ -201,19 +199,19 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                 }
                 HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp), color = g.cardBorder)
 
-                if (staffNotices.isEmpty()) {
+                if (examsList.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                Icons.Outlined.NotificationsNone,
+                                Icons.Outlined.Schedule,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(30.dp)
                             )
                             Spacer(Modifier.height(6.dp))
-                            Text("No Staff Notices", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("No Upcoming Exams", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "Important faculty circulars and alerts will appear here.",
+                                "Scheduled unit tests and term exams will appear here.",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -224,33 +222,38 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(staffNotices, key = { it.id }) { n ->
+                        items(examsList, key = { it.id }) { ex ->
                             Surface(
+                                onClick = { vm.openSubRoute(TeacherSubRoute.UPCOMING_EXAMS) },
                                 shape = RoundedCornerShape(10.dp),
                                 color = g.mutedTileBg,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
                                         Text(
-                                            n.title,
+                                            ex.name,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(n.publishAt, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "${ex.startDate} · ${ex.timeRange}",
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    if (n.body.isNotBlank()) {
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(n.body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    GuruPillBadge(
+                                        label = if (ex.isPublished) "Published" else if (ex.isConducted) "Marks Entry" else "Scheduled",
+                                        fgColor = if (ex.isPublished) g.presentFg else if (ex.isConducted) g.warningFg else g.infoFg,
+                                        bgColor = if (ex.isPublished) g.presentBg else if (ex.isConducted) g.warningBg else g.infoBg
+                                    )
                                 }
                             }
                         }

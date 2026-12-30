@@ -61,7 +61,7 @@ import kotlin.math.sqrt
 enum class TeacherTab(val label: String) {
     HOME("Home"),
     MESSAGES("Messages"),
-    EXAMS("Exams"),
+    NOTICES("Notices"),
     PROFILE("Profile")
 }
 
@@ -223,17 +223,10 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                     val (peers, dms) = repo.fetchDirectMessages(_uiState.value.session.user.id, _uiState.value.session.serverUrl)
                     _uiState.update { it.copy(chatGroups = groups, directPeers = peers, directMessages = dms) }
                 }
-                TeacherTab.EXAMS -> {
-                    if (_uiState.value.exams.isEmpty() || _uiState.value.examSchedules.isEmpty()) {
-                        val (exList, schedList) = repo.fetchExamsAndSchedules()
-                        _uiState.update {
-                            it.copy(
-                                exams = exList.ifEmpty { it.exams },
-                                examSchedules = schedList,
-                                selectedExamId = it.selectedExamId.takeIf { id -> id > 0 } ?: exList.firstOrNull()?.id ?: 0
-                            )
-                        }
-                    }
+                TeacherTab.NOTICES -> {
+                    val notifDef = async { repo.fetchNotifications() }
+                    val noticeDef = async { repo.fetchNotices() }
+                    _uiState.update { it.copy(notifications = notifDef.await(), notices = noticeDef.await()) }
                 }
                 else -> Unit
             }

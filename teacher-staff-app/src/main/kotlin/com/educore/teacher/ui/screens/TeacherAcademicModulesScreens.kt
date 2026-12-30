@@ -1584,14 +1584,16 @@ fun TeacherChatScreen(
 fun TeacherNotificationsScreen(
     state: TeacherUiState,
     vm: TeacherViewModel,
+    isTab: Boolean = false,
     onBack: () -> Unit
 ) {
     val g = LocalGuruColors.current
+    var subTab by remember { mutableIntStateOf(0) } // 0=Staff Notices, 1=Alerts
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = "Notifications & Notices",
-            subtitle = "${state.notifications.count { !it.isRead }} unread alerts",
-            showBack = true,
+            title = if (isTab) "Staff Notices & Alerts" else "Notifications & Notices",
+            subtitle = "${state.notices.size} notices · ${state.notifications.count { !it.isRead }} unread alerts",
+            showBack = !isTab,
             onBack = onBack,
             trailingContent = {
                 if (state.notifications.any { !it.isRead }) {
@@ -1604,15 +1606,46 @@ fun TeacherNotificationsScreen(
             }
         )
 
-        LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.notifications.isEmpty()) {
-                item { EmptyStateCard("All Caught Up", "No unread notifications at the moment.") }
+        Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GuruSegmentedTabs(
+                tabs = listOf("Staff Notices (${state.notices.size})", "Alerts (${state.notifications.size})"),
+                selectedIndex = subTab,
+                onSelect = { subTab = it }
+            )
+
+            if (subTab == 0) {
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.notices.isEmpty()) {
+                        item { EmptyStateCard("No Staff Notices", "School circulars and staff notices will appear here.") }
+                    } else {
+                        items(state.notices, key = { it.id }) { n ->
+                            GuruCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(n.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    GuruPillBadge(n.audience.ifBlank { "Staff" }.uppercase(), g.infoFg, g.infoBg)
+                                }
+                                if (n.body.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(n.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (n.publishAt.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(n.publishAt, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
-                items(state.notifications, key = { it.id }) { n ->
-                    GuruCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(n.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-                            GuruPillBadge(if (n.isRead) "Read" else "New", if (n.isRead) MaterialTheme.colorScheme.onSurfaceVariant else g.infoFg, if (n.isRead) g.mutedTileBg else g.infoBg)
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.notifications.isEmpty()) {
+                        item { EmptyStateCard("All Caught Up", "No unread notifications at the moment.") }
+                    } else {
+                        items(state.notifications, key = { it.id }) { n ->
+                            GuruCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(n.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                    GuruPillBadge(if (n.isRead) "Read" else "New", if (n.isRead) MaterialTheme.colorScheme.onSurfaceVariant else g.infoFg, if (n.isRead) g.mutedTileBg else g.infoBg)
                         }
                         Spacer(Modifier.height(3.dp))
                         Text(n.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1620,6 +1653,7 @@ fun TeacherNotificationsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

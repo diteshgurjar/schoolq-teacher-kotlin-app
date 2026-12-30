@@ -314,6 +314,19 @@ private object TeacherAvatarCache {
 fun rememberTeacherRemoteBitmap(photoUrl: String?): ImageBitmap? {
     val raw = photoUrl?.trim()?.replace("\\", "/").orEmpty()
     if (raw.isBlank() || raw.equals("null", ignoreCase = true)) return null
+    if (raw.startsWith("data:image", ignoreCase = true)) {
+        val commaIdx = raw.indexOf(',')
+        if (commaIdx > 0) {
+            return remember(raw) {
+                runCatching {
+                    val b64 = raw.substring(commaIdx + 1)
+                    val decoded = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                    android.graphics.BitmapFactory.decodeByteArray(decoded, 0, decoded.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+        return null
+    }
     val normalized = when {
         raw.startsWith("https://") -> raw
         raw.startsWith("http://") -> if (raw.contains("onrender.com")) raw.replaceFirst("http://", "https://") else raw
@@ -333,26 +346,38 @@ fun rememberTeacherRemoteBitmap(photoUrl: String?): ImageBitmap? {
                         .digest(normalized.toByteArray())
                         .joinToString("") { "%02x".format(it) }
                     val diskFile = java.io.File(cacheDir, "$key.img")
-                    val bytes = if (diskFile.exists() && diskFile.length() > 0L) {
+                    var bytes: ByteArray? = if (diskFile.exists() && diskFile.length() > 0L) {
                         diskFile.readBytes()
-                    } else {
+                    } else null
+                    var downloadedNow = false
+                    if (bytes == null) {
                         val conn = (java.net.URL(normalized).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 8000
                             readTimeout = 8000
                             instanceFollowRedirects = true
                         }
-                        conn.inputStream.use { it.readBytes() }.also { downloaded ->
-                            if (downloaded.isNotEmpty()) diskFile.writeBytes(downloaded)
+                        if (conn.responseCode in 200..299) {
+                            bytes = conn.inputStream.use { it.readBytes() }
+                            downloadedNow = true
                         }
                     }
+                    val rawImg = bytes ?: return@runCatching null
                     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    android.graphics.BitmapFactory.decodeByteArray(rawImg, 0, rawImg.size, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        if (diskFile.exists()) diskFile.delete()
+                        return@runCatching null
+                    }
                     var sample = 1
                     while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
                         sample *= 2
                     }
                     val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(rawImg, 0, rawImg.size, opts)
+                    if (decoded != null && downloadedNow) {
+                        diskFile.writeBytes(rawImg)
+                    }
+                    decoded
                 }.getOrNull()
             }
             if (loaded != null) {
