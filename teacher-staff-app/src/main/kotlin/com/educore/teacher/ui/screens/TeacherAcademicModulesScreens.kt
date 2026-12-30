@@ -259,68 +259,227 @@ fun TeacherHomeworkDiaryScreen(
     var tabIdx by remember { mutableIntStateOf(0) } // 0=Homework, 1=Daily Diary
     var showCreateHw by remember { mutableStateOf(false) }
     var showCreateDiary by remember { mutableStateOf(false) }
+    var selectedScopeKey by remember { mutableStateOf("ALL") }
+    var reviewTabIdx by remember { mutableIntStateOf(0) } // 0=Pending Check, 1=Completed, 2=Incomplete
+    var reviewingSubmission by remember { mutableStateOf<HomeworkSubmissionRow?>(null) }
+    var zoomPhotoUrl by remember { mutableStateOf<String?>(null) }
+
+    val inspectingHw = state.homeworks.firstOrNull { it.id == state.inspectingHomeworkId }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = "Homework & Diary",
-            subtitle = state.dashboard.primaryClassLabel.ifBlank { "Assigned Classes" },
+            title = if (inspectingHw != null) inspectingHw.title else "Homework & Diary",
+            subtitle = if (inspectingHw != null) {
+                "${inspectingHw.className}-${inspectingHw.sectionName} · ${inspectingHw.subjectName}"
+            } else {
+                state.dashboard.primaryClassLabel.ifBlank { "Assigned Subjects" }
+            },
             showBack = true,
-            onBack = onBack,
+            onBack = {
+                if (inspectingHw != null) vm.closeInspectHomework() else onBack()
+            },
             trailingContent = {
-                TextButton(onClick = { if (tabIdx == 0) showCreateHw = true else showCreateDiary = true }) {
-                    Icon(Icons.Outlined.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text(if (tabIdx == 0) "Assign" else "Diary", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                if (inspectingHw == null) {
+                    TextButton(onClick = { if (tabIdx == 0) showCreateHw = true else showCreateDiary = true }) {
+                        Icon(Icons.Outlined.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text(if (tabIdx == 0) "Create" else "Diary", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
                 }
             }
         )
 
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GuruSegmentedTabs(tabs = listOf("Homework", "Daily Diary"), selectedIndex = tabIdx, onSelect = { tabIdx = it })
+        if (inspectingHw != null) {
+            val pendingCheck = state.selectedHwSubmissions.filter { it.status.equals("submitted", true) }
+            val completedSubs = state.selectedHwSubmissions.filter { !it.status.equals("submitted", true) }
+            val incompleteStudents = state.selectedHwNotSubmitted
 
-            if (tabIdx == 0) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(state.homeworks, key = { it.id }) { hw ->
-                        GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.inspectHomework(hw.id) }) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(hw.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                GuruPillBadge(
-                                    "${hw.pendingReview} pending",
-                                    if (hw.pendingReview > 0) g.warningFg else g.presentFg,
-                                    if (hw.pendingReview > 0) g.warningBg else g.presentBg
-                                )
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GuruSegmentedTabs(
+                    tabs = listOf(
+                        "Pending (${pendingCheck.size})",
+                        "Checked (${completedSubs.size})",
+                        "Incomplete (${incompleteStudents.size})"
+                    ),
+                    selectedIndex = reviewTabIdx,
+                    onSelect = { reviewTabIdx = it }
+                )
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                    when (reviewTabIdx) {
+                        0 -> {
+                            if (pendingCheck.isEmpty()) {
+                                item { EmptyStateCard("No Pending Submissions", "All submitted homework has been checked.", Icons.Outlined.CheckCircle) }
+                            } else {
+                                items(pendingCheck, key = { it.id }) { sub ->
+                                    GuruCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            GuruInitialsAvatar(name = sub.studentName, size = 42.dp, photoUrl = sub.studentPhotoUrl)
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Roll ${sub.rollNo} · ${sub.studentName}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                                Text("Submitted: ${sub.submittedAt}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            GuruPillBadge("${sub.attachments.size.coerceAtLeast(1)} pg", g.infoFg, g.infoBg)
+                                        }
+                                        if (sub.notes.isNotBlank()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(sub.notes, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Button(
+                                            onClick = { reviewingSubmission = sub },
+                                            modifier = Modifier.fillMaxWidth().height(38.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
+                                        ) {
+                                            Text("View Homework & Review", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
-                            Spacer(Modifier.height(3.dp))
-                            Text("${hw.className}-${hw.sectionName} · ${hw.subjectName} · Due ${hw.dueDate}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(4.dp))
-                            Text(hw.description, fontSize = 12.5.sp)
                         }
-                    }
-                    if (state.inspectingHomeworkId != null && state.selectedHwSubmissions.isNotEmpty()) {
-                        item { Text("Student Submissions", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-                        items(state.selectedHwSubmissions, key = { it.id }) { sub ->
-                            GuruCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
-                                Text("Roll ${sub.rollNo} · ${sub.studentName} (${sub.status})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(sub.notes.ifBlank { sub.submittedAt }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = { vm.reviewSubmission(sub.id, "checked", "10", "Well done") }) { Text("Approve (10/10)") }
-                                    TextButton(onClick = { vm.reviewSubmission(sub.id, "resubmit", "0", "Please revise") }) { Text("Resubmit", color = g.warningFg) }
+                        1 -> {
+                            if (completedSubs.isEmpty()) {
+                                item { EmptyStateCard("No Checked Submissions", "Reviewed submissions will appear here.", Icons.Outlined.AssignmentTurnedIn) }
+                            } else {
+                                items(completedSubs, key = { it.id }) { sub ->
+                                    val isRej = sub.status.equals("rejected", true) || sub.status.equals("resubmit", true)
+                                    GuruCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            GuruInitialsAvatar(name = sub.studentName, size = 42.dp, photoUrl = sub.studentPhotoUrl)
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Roll ${sub.rollNo} · ${sub.studentName}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                                if (sub.feedback.isNotBlank()) {
+                                                    Text("Remark: ${sub.feedback}", fontSize = 11.5.sp, color = if (isRej) g.absentFg else g.presentFg, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            GuruPillBadge(
+                                                if (isRej) "Rejected" else "Checked",
+                                                if (isRej) g.absentFg else g.presentFg,
+                                                if (isRej) g.absentBg else g.presentBg
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = { reviewingSubmission = sub },
+                                            modifier = Modifier.fillMaxWidth().height(36.dp),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text("View / Update Review", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            if (incompleteStudents.isEmpty()) {
+                                item { EmptyStateCard("Everyone Submitted!", "All active students in this class submitted this homework.", Icons.Outlined.CheckCircle) }
+                            } else {
+                                items(incompleteStudents, key = { it.studentId }) { stu ->
+                                    GuruCard(modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            GuruInitialsAvatar(name = stu.studentName, size = 40.dp, photoUrl = stu.photoUrl)
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Roll ${stu.rollNo} · ${stu.studentName}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                                Text("ID: ${stu.admissionNo}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            GuruPillBadge("Not Submitted", g.absentFg, g.absentBg)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(state.dailyDiary, key = { it.id }) { d ->
-                        GuruCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(d.topic, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                GuruPillBadge(d.diaryDate, g.infoFg, g.infoBg)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GuruSegmentedTabs(tabs = listOf("Homework", "Daily Diary"), selectedIndex = tabIdx, onSelect = { tabIdx = it })
+
+                if (tabIdx == 0) {
+                    if (state.dashboard.assignedSubjects.isNotEmpty()) {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedScopeKey == "ALL",
+                                    onClick = { selectedScopeKey = "ALL" },
+                                    label = { Text("All Subjects (${state.homeworks.size})", fontSize = 11.5.sp) }
+                                )
                             }
-                            Text("${d.className} · ${d.subjectName}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(4.dp))
-                            Text("Classwork: ${d.classwork}", fontSize = 12.5.sp)
-                            if (d.nextDayPrep.isNotBlank()) Text("Next Prep: ${d.nextDayPrep}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            items(state.dashboard.assignedSubjects.size) { i ->
+                                val sc = state.dashboard.assignedSubjects[i]
+                                val k = "${sc.classId}:${sc.subjectId}"
+                                FilterChip(
+                                    selected = selectedScopeKey == k,
+                                    onClick = { selectedScopeKey = k },
+                                    label = { Text("${sc.className}-${sc.sectionName} · ${sc.subjectName}", fontSize = 11.5.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    val shownHomework = remember(state.homeworks, selectedScopeKey) {
+                        if (selectedScopeKey == "ALL") state.homeworks
+                        else state.homeworks.filter { "${it.classId}:${it.subjectId}" == selectedScopeKey }
+                    }
+
+                    Button(
+                        onClick = { showCreateHw = true },
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
+                    ) {
+                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Create New Homework", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                        if (shownHomework.isEmpty()) {
+                            item { EmptyStateCard("No Homework Assigned", "Tap Create New Homework above to assign work to your class.", Icons.Outlined.Assignment) }
+                        } else {
+                            items(shownHomework, key = { it.id }) { hw ->
+                                GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { reviewTabIdx = 0; vm.inspectHomework(hw.id) }) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(hw.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        GuruPillBadge(
+                                            "${hw.pendingReview} pending check",
+                                            if (hw.pendingReview > 0) g.warningFg else g.presentFg,
+                                            if (hw.pendingReview > 0) g.warningBg else g.presentBg
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text("${hw.className}-${hw.sectionName} · ${hw.subjectName} · Due ${hw.dueDate}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (hw.description.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(hw.description, fontSize = 12.5.sp)
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "Submitted: ${hw.totalSubmissions}/${hw.totalStudents.coerceAtLeast(hw.totalSubmissions)} · Checked: ${hw.checkedCount} · Tap to Review →",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(state.dailyDiary, key = { it.id }) { d ->
+                            GuruCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(d.topic, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    GuruPillBadge(d.diaryDate, g.infoFg, g.infoBg)
+                                }
+                                Text("${d.className} · ${d.subjectName}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Classwork: ${d.classwork}", fontSize = 12.5.sp)
+                                if (d.nextDayPrep.isNotBlank()) Text("Next Prep: ${d.nextDayPrep}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -328,22 +487,173 @@ fun TeacherHomeworkDiaryScreen(
         }
     }
 
+    reviewingSubmission?.let { sub ->
+        var remark by remember(sub.id) { mutableStateOf(sub.feedback) }
+        val quickRemarks = listOf("Very Good!", "Excellent Work!", "Good Effort", "Neat Handwriting", "Please Complete All Questions", "Unclear Photo - Resubmit")
+        val photoUrls = if (sub.attachments.isNotEmpty()) sub.attachments else listOfNotNull(sub.attachmentUrl.takeIf { it.isNotBlank() && !it.equals("null", true) })
+
+        AlertDialog(
+            onDismissRequest = { reviewingSubmission = null },
+            title = { Text("Roll ${sub.rollNo} · ${sub.studentName}", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (photoUrls.isNotEmpty()) {
+                        Text("Submitted Pages (${photoUrls.size}) — Tap to zoom", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(photoUrls.size) { idx ->
+                                val url = photoUrls[idx]
+                                val bmp = com.educore.teacher.ui.components.rememberTeacherRemoteBitmap(url)
+                                Box(
+                                    modifier = Modifier
+                                        .size(110.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable { zoomPhotoUrl = url },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (bmp != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = bmp,
+                                            contentDescription = "Page ${idx + 1}",
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (sub.notes.isNotBlank()) {
+                        Text("Note: ${sub.notes}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Quick Remarks", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(quickRemarks.size) { idx ->
+                            val qr = quickRemarks[idx]
+                            FilterChip(
+                                selected = remark == qr,
+                                onClick = { remark = qr },
+                                label = { Text(qr, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = remark,
+                        onValueChange = { remark = it },
+                        label = { Text("Custom Remark / Message") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                vm.reviewSubmission(sub.id, "rejected", "", remark.ifBlank { "Please re-submit clearly." })
+                                reviewingSubmission = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = g.absentFg)
+                        ) { Text("Reject", fontWeight = FontWeight.Bold) }
+                        Button(
+                            onClick = {
+                                vm.reviewSubmission(sub.id, "checked", "10", remark.ifBlank { "Very Good!" })
+                                reviewingSubmission = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = g.presentFg)
+                        ) { Text("Approve", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { reviewingSubmission = null }) { Text("Close") }
+            }
+        )
+    }
+
+    zoomPhotoUrl?.let { url ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { zoomPhotoUrl = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable { zoomPhotoUrl = null },
+                contentAlignment = Alignment.Center
+            ) {
+                val fullBmp = com.educore.teacher.ui.components.rememberTeacherRemoteBitmap(url)
+                if (fullBmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = fullBmp,
+                        contentDescription = "Homework Full View",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(16.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            }
+        }
+    }
+
     if (showCreateHw) {
+        val scopes = state.dashboard.assignedSubjects
+        var chosenIdx by remember { mutableIntStateOf(0) }
+        var showScopeMenu by remember { mutableStateOf(false) }
         var title by remember { mutableStateOf("") }
         var desc by remember { mutableStateOf("") }
         var due by remember { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
+        val activeScope = scopes.getOrNull(chosenIdx)
+
         AlertDialog(
             onDismissRequest = { showCreateHw = false },
-            title = { Text("Assign New Homework", fontWeight = FontWeight.Bold) },
+            title = { Text("Create New Homework", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (scopes.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(onClick = { showScopeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    activeScope?.let { "${it.className}-${it.sectionName} · ${it.subjectName}" } ?: "Select Class & Subject",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.5.sp
+                                )
+                                Icon(Icons.Outlined.ArrowDropDown, null)
+                            }
+                            DropdownMenu(expanded = showScopeMenu, onDismissRequest = { showScopeMenu = false }) {
+                                scopes.forEachIndexed { idx, sc ->
+                                    DropdownMenuItem(
+                                        text = { Text("${sc.className}-${sc.sectionName} · ${sc.subjectName}") },
+                                        onClick = { chosenIdx = idx; showScopeMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Instructions") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = due, onValueChange = { due = it }, label = { Text("Due Date (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(onClick = { vm.createHomework(title, desc, due); showCreateHw = false }, enabled = title.isNotBlank()) { Text("Publish") }
+                Button(
+                    onClick = {
+                        if (activeScope != null) {
+                            vm.createHomeworkForScope(
+                                activeScope.classId,
+                                activeScope.sectionId.takeIf { it > 0 } ?: state.selectedSectionId,
+                                activeScope.subjectId,
+                                title,
+                                desc,
+                                due
+                            )
+                        } else {
+                            vm.createHomework(title, desc, due)
+                        }
+                        showCreateHw = false
+                    },
+                    enabled = title.isNotBlank()
+                ) { Text("Publish") }
             },
             dismissButton = { TextButton(onClick = { showCreateHw = false }) { Text("Cancel") } }
         )

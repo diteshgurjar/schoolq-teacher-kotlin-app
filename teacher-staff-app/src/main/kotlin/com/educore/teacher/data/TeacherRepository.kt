@@ -450,7 +450,9 @@ class TeacherRepository(private val api: ApiClient) {
                         description = h.optStr("description"),
                         dueDate = h.optStr("due_date"),
                         totalSubmissions = h.optIntSafe("total_submissions"),
-                        pendingReview = h.optIntSafe("pending_review")
+                        pendingReview = h.optIntSafe("pending_review"),
+                        totalStudents = h.optIntSafe("total_students"),
+                        checkedCount = h.optIntSafe("checked_count")
                     )
                 })
             }
@@ -470,25 +472,44 @@ class TeacherRepository(private val api: ApiClient) {
         }
     }
 
-    suspend fun fetchHomeworkSubmissions(hwId: Int): ApiResult<List<HomeworkSubmissionRow>> =
+    suspend fun fetchHomeworkSubmissions(hwId: Int): ApiResult<Pair<List<HomeworkSubmissionRow>, List<NotSubmittedStudentRow>>> =
         when (val res = api.getJson("teacher.php?action=homework_submissions&homework_id=$hwId")) {
             is ApiResult.Failure -> res
             is ApiResult.Success -> {
                 val arr = res.data.optArr("submissions")
-                ApiResult.Success(List(arr.length()) { i ->
+                val subs = List(arr.length()) { i ->
                     val s = arr.optJSONObject(i) ?: JSONObject()
+                    val attArr = s.optJSONArray("attachments")
+                    val atts = if (attArr != null) {
+                        List(attArr.length()) { k -> attArr.optString(k, "") }
+                            .filter { it.isNotBlank() && !it.equals("null", true) }
+                    } else emptyList()
                     HomeworkSubmissionRow(
                         id = s.optIntSafe("id"),
                         studentName = s.optStr("student_name"),
                         rollNo = s.optStr("roll_no"),
                         submittedAt = s.optStr("submitted_at"),
-                        notes = s.optStr("notes"),
+                        notes = s.optStr("submission_text", s.optStr("notes")),
                         status = s.optStr("status"),
                         marks = s.optStr("marks"),
                         feedback = s.optStr("feedback"),
-                        attachmentUrl = s.optStr("attachment_url")
+                        attachmentUrl = s.optStr("attachment_url"),
+                        studentPhotoUrl = s.optStr("student_photo_url"),
+                        attachments = atts
                     )
-                })
+                }
+                val nsArr = res.data.optArr("not_submitted")
+                val notSubs = List(nsArr.length()) { i ->
+                    val ns = nsArr.optJSONObject(i) ?: JSONObject()
+                    NotSubmittedStudentRow(
+                        studentId = ns.optIntSafe("student_id"),
+                        studentName = ns.optStr("student_name"),
+                        rollNo = ns.optStr("roll_no"),
+                        admissionNo = ns.optStr("admission_no"),
+                        photoUrl = ns.optStr("photo_url")
+                    )
+                }
+                ApiResult.Success(subs to notSubs)
             }
         }
 

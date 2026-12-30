@@ -171,7 +171,9 @@ data class HomeworkItem(
     val description: String,
     val dueDate: String,
     val totalSubmissions: Int,
-    val pendingReview: Int
+    val pendingReview: Int,
+    val totalStudents: Int = 0,
+    val checkedCount: Int = 0
 )
 
 data class HomeworkSubmissionRow(
@@ -183,7 +185,17 @@ data class HomeworkSubmissionRow(
     val status: String,
     val marks: String,
     val feedback: String,
-    val attachmentUrl: String
+    val attachmentUrl: String,
+    val studentPhotoUrl: String = "",
+    val attachments: List<String> = emptyList()
+)
+
+data class NotSubmittedStudentRow(
+    val studentId: Int,
+    val studentName: String,
+    val rollNo: String,
+    val admissionNo: String,
+    val photoUrl: String = ""
 )
 
 data class DailyDiaryRow(

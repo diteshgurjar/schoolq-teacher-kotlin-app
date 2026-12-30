@@ -28,6 +28,7 @@ import com.educore.teacher.data.FaceCandidate
 import com.educore.teacher.data.ForgotPasswordUiState
 import com.educore.teacher.data.HomeworkItem
 import com.educore.teacher.data.HomeworkSubmissionRow
+import com.educore.teacher.data.NotSubmittedStudentRow
 import com.educore.teacher.data.LeaveRow
 import com.educore.teacher.data.LessonPlanRow
 import com.educore.teacher.data.LoginMode
@@ -122,6 +123,7 @@ data class TeacherUiState(
     val homeworks: List<HomeworkItem> = emptyList(),
     val dailyDiary: List<DailyDiaryRow> = emptyList(),
     val selectedHwSubmissions: List<HomeworkSubmissionRow> = emptyList(),
+    val selectedHwNotSubmitted: List<NotSubmittedStudentRow> = emptyList(),
     val inspectingHomeworkId: Int? = null,
     val exams: List<ExamSummary> = emptyList(),
     val examSchedules: List<ExamScheduleRow> = emptyList(),
@@ -1204,11 +1206,41 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun createHomeworkForScope(classId: Int, sectionId: Int, subjectId: Int, title: String, desc: String, dueDate: String) {
+        if (title.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Homework title is required.") }
+            return
+        }
+        viewModelScope.launch {
+            when (val r = repo.createHomework(classId, sectionId, subjectId, title, desc, dueDate)) {
+                is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
+                is ApiResult.Success -> {
+                    val hwRes = repo.fetchHomework()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            homeworks = (hwRes as? ApiResult.Success)?.data ?: cur.homeworks,
+                            actionMessage = "Homework published & students notified."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeInspectHomework() {
+        _uiState.update { it.copy(inspectingHomeworkId = null, selectedHwSubmissions = emptyList(), selectedHwNotSubmitted = emptyList()) }
+    }
+
     fun inspectHomework(hwId: Int) {
         _uiState.update { it.copy(inspectingHomeworkId = hwId) }
         viewModelScope.launch {
             when (val r = repo.fetchHomeworkSubmissions(hwId)) {
-                is ApiResult.Success -> _uiState.update { it.copy(selectedHwSubmissions = r.data) }
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        selectedHwSubmissions = r.data.first,
+                        selectedHwNotSubmitted = r.data.second
+                    )
+                }
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
             }
         }
@@ -1219,7 +1251,13 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
             when (val r = repo.reviewSubmission(subId, status, marks, feedback)) {
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(actionMessage = "Submission marked as $status.") }
+                    val hwRes = repo.fetchHomework()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            homeworks = (hwRes as? ApiResult.Success)?.data ?: cur.homeworks,
+                            actionMessage = "Submission marked as $status."
+                        )
+                    }
                     _uiState.value.inspectingHomeworkId?.let { inspectHomework(it) }
                 }
             }
