@@ -178,10 +178,10 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                             modifier = Modifier.weight(1f)
                         )
                         GuruDashboardTile(
-                            title = "Salary Slip",
-                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                            title = if (dash.pendingHomeworkReviews > 0) "Homework (${dash.pendingHomeworkReviews})" else "Homework",
+                            icon = Icons.AutoMirrored.Outlined.Assignment,
                             iconTint = Color(0xFF4338CA),
-                            onClick = { vm.openSubRoute(TeacherSubRoute.SALARY) },
+                            onClick = { vm.openSubRoute(TeacherSubRoute.HOMEWORK) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -272,13 +272,13 @@ fun TeacherHomeScreen(state: TeacherUiState, vm: TeacherViewModel) {
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { vm.openSubRoute(TeacherSubRoute.HOMEWORK) },
+                            onClick = { vm.openSubRoute(TeacherSubRoute.SALARY) },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Assignment, null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Outlined.ReceiptLong, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Homework (${dash.pendingHomeworkReviews})", fontSize = 11.5.sp, maxLines = 1)
+                            Text("Salary Slip", fontSize = 11.5.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { vm.openSubRoute(TeacherSubRoute.SYLLABUS) },

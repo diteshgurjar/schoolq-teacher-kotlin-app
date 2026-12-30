@@ -452,13 +452,54 @@ class TeacherRepository(private val api: ApiClient) {
                         totalSubmissions = h.optIntSafe("total_submissions"),
                         pendingReview = h.optIntSafe("pending_review"),
                         totalStudents = h.optIntSafe("total_students"),
-                        checkedCount = h.optIntSafe("checked_count")
+                        checkedCount = h.optIntSafe("checked_count"),
+                        unitName = h.optStr("unit_name")
                     )
                 })
             }
         }
 
-    suspend fun createHomework(classId: Int, sectionId: Int, subjectId: Int, title: String, desc: String, dueDate: String): ApiResult<Unit> {
+    suspend fun fetchSubjectUnits(classId: Int, subjectId: Int): List<SubjectUnitOption> {
+        if (classId <= 0 || subjectId <= 0) return emptyList()
+        val res = api.getJson("teacher.php?action=subject_units&class_id=$classId&subject_id=$subjectId")
+        if (res !is ApiResult.Success) return emptyList()
+        val arr = res.data.optArr("units")
+        return List(arr.length()) { i ->
+            val u = arr.optJSONObject(i) ?: JSONObject()
+            SubjectUnitOption(
+                id = u.optIntSafe("id"),
+                unitNo = u.optStr("unit_no"),
+                unitName = u.optStr("unit_name")
+            )
+        }.filter { it.unitName.isNotBlank() }
+    }
+
+    suspend fun createHomework(
+        classId: Int,
+        sectionId: Int,
+        subjectId: Int,
+        title: String,
+        desc: String,
+        dueDate: String,
+        unitName: String = "",
+        attachmentBytes: ByteArray? = null,
+        attachmentName: String? = null
+    ): ApiResult<Unit> {
+        if (attachmentBytes != null && attachmentBytes.isNotEmpty()) {
+            val fields = buildMap {
+                put("class_id", classId.toString())
+                put("section_id", sectionId.toString())
+                put("subject_id", subjectId.toString())
+                put("title", title)
+                put("description", desc)
+                put("due_date", dueDate)
+                if (unitName.isNotBlank()) put("unit_name", unitName)
+            }
+            return when (val res = api.postMultipart("teacher.php?action=create_homework", fields, "attachment", attachmentName ?: "hw_photo.jpg", attachmentBytes, "image/jpeg")) {
+                is ApiResult.Failure -> res
+                is ApiResult.Success -> ApiResult.Success(Unit)
+            }
+        }
         val p = JSONObject()
             .put("class_id", classId)
             .put("section_id", sectionId)
@@ -466,6 +507,7 @@ class TeacherRepository(private val api: ApiClient) {
             .put("title", title)
             .put("description", desc)
             .put("due_date", dueDate)
+        if (unitName.isNotBlank()) p.put("unit_name", unitName)
         return when (val res = api.postJson("teacher.php?action=create_homework", p)) {
             is ApiResult.Failure -> res
             is ApiResult.Success -> ApiResult.Success(Unit)

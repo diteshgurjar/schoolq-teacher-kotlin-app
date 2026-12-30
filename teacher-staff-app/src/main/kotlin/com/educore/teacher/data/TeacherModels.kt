@@ -159,6 +159,12 @@ data class FaceCandidate(
     val descriptor: List<Double>
 )
 
+data class SubjectUnitOption(
+    val id: Int,
+    val unitNo: String = "",
+    val unitName: String
+)
+
 data class HomeworkItem(
     val id: Int,
     val classId: Int,
@@ -173,7 +179,8 @@ data class HomeworkItem(
     val totalSubmissions: Int,
     val pendingReview: Int,
     val totalStudents: Int = 0,
-    val checkedCount: Int = 0
+    val checkedCount: Int = 0,
+    val unitName: String = ""
 )
 
 data class HomeworkSubmissionRow(

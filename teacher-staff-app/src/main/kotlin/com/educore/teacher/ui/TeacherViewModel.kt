@@ -121,6 +121,8 @@ data class TeacherUiState(
     val inspectedStudent: ClassStudentRow? = null,
     val inspectedStudentSubTab: Int = 0,
     val homeworks: List<HomeworkItem> = emptyList(),
+    val subjectUnits: List<SubjectUnitOption> = emptyList(),
+    val isLoadingUnits: Boolean = false,
     val dailyDiary: List<DailyDiaryRow> = emptyList(),
     val selectedHwSubmissions: List<HomeworkSubmissionRow> = emptyList(),
     val selectedHwNotSubmitted: List<NotSubmittedStudentRow> = emptyList(),
@@ -1206,13 +1208,35 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun createHomeworkForScope(classId: Int, sectionId: Int, subjectId: Int, title: String, desc: String, dueDate: String) {
+    fun loadSubjectUnits(classId: Int, subjectId: Int) {
+        if (classId <= 0 || subjectId <= 0) {
+            _uiState.update { it.copy(subjectUnits = emptyList(), isLoadingUnits = false) }
+            return
+        }
+        _uiState.update { it.copy(isLoadingUnits = true) }
+        viewModelScope.launch {
+            val units = repo.fetchSubjectUnits(classId, subjectId)
+            _uiState.update { it.copy(subjectUnits = units, isLoadingUnits = false) }
+        }
+    }
+
+    fun createHomeworkForScope(
+        classId: Int,
+        sectionId: Int,
+        subjectId: Int,
+        title: String,
+        desc: String,
+        dueDate: String,
+        unitName: String = "",
+        attachmentBytes: ByteArray? = null,
+        attachmentName: String? = null
+    ) {
         if (title.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Homework title is required.") }
             return
         }
         viewModelScope.launch {
-            when (val r = repo.createHomework(classId, sectionId, subjectId, title, desc, dueDate)) {
+            when (val r = repo.createHomework(classId, sectionId, subjectId, title, desc, dueDate, unitName, attachmentBytes, attachmentName)) {
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
                 is ApiResult.Success -> {
                     val hwRes = repo.fetchHomework()

@@ -1,8 +1,12 @@
 package com.educore.teacher.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +32,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DoneAll
@@ -37,6 +43,7 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,7 +76,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -277,18 +286,26 @@ fun TeacherHomeworkDiaryScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = if (inspectingHw != null) inspectingHw.title else "Homework & Diary",
-            subtitle = if (inspectingHw != null) {
-                "${inspectingHw.className}-${inspectingHw.sectionName} · ${inspectingHw.subjectName}"
-            } else {
-                state.dashboard.primaryClassLabel.ifBlank { "Assigned Subjects" }
+            title = when {
+                showCreateHw -> "Create Homework"
+                inspectingHw != null -> inspectingHw.title
+                else -> "Homework & Diary"
+            },
+            subtitle = when {
+                showCreateHw -> "Assign classwork or homework with optional unit & photo"
+                inspectingHw != null -> "${inspectingHw.className}-${inspectingHw.sectionName} · ${inspectingHw.subjectName}"
+                else -> state.dashboard.primaryClassLabel.ifBlank { "Assigned Subjects" }
             },
             showBack = true,
             onBack = {
-                if (inspectingHw != null) vm.closeInspectHomework() else onBack()
+                when {
+                    showCreateHw -> showCreateHw = false
+                    inspectingHw != null -> vm.closeInspectHomework()
+                    else -> onBack()
+                }
             },
             trailingContent = {
-                if (inspectingHw == null) {
+                if (inspectingHw == null && !showCreateHw) {
                     TextButton(onClick = { if (tabIdx == 0) showCreateHw = true else showCreateDiary = true }) {
                         Icon(Icons.Outlined.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Text(if (tabIdx == 0) "Create" else "Diary", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -297,7 +314,241 @@ fun TeacherHomeworkDiaryScreen(
             }
         )
 
-        if (inspectingHw != null) {
+        if (showCreateHw) {
+            val ctx = LocalContext.current
+            val scopes = state.dashboard.assignedSubjects
+            var chosenIdx by remember { mutableIntStateOf(0) }
+            var showScopeMenu by remember { mutableStateOf(false) }
+            var selectedUnitName by remember { mutableStateOf("") }
+            var showUnitMenu by remember { mutableStateOf(false) }
+            var title by remember { mutableStateOf("") }
+            var desc by remember { mutableStateOf("") }
+            var due by remember { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
+            var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+            var pendingCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+            val activeScope = scopes.getOrNull(chosenIdx)
+
+            androidx.compose.runtime.LaunchedEffect(chosenIdx, scopes.size) {
+                activeScope?.let {
+                    selectedUnitName = ""
+                    vm.loadSubjectUnits(it.classId, it.subjectId)
+                }
+            }
+
+            val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+                if (ok && pendingCamUri != null) photoUri = pendingCamUri
+            }
+            val launchCam: () -> Unit = {
+                val dir = java.io.File(ctx.cacheDir, "teacher_hw").apply { mkdirs() }
+                val f = java.io.File(dir, "hw_${System.currentTimeMillis()}.jpg")
+                val u = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                pendingCamUri = u
+                cameraLauncher.launch(u)
+            }
+            val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) launchCam()
+            }
+            val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+                if (u != null) photoUri = u
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("1. Class & Subject *", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                if (scopes.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(onClick = { showScopeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                activeScope?.let { "${it.className}-${it.sectionName} · ${it.subjectName}" } ?: "Select Class & Subject",
+                                modifier = Modifier.weight(1f),
+                                fontSize = 13.sp
+                            )
+                            Icon(Icons.Outlined.ArrowDropDown, null)
+                        }
+                        DropdownMenu(expanded = showScopeMenu, onDismissRequest = { showScopeMenu = false }) {
+                            scopes.forEachIndexed { idx, sc ->
+                                DropdownMenuItem(
+                                    text = { Text("${sc.className}-${sc.sectionName} · ${sc.subjectName}") },
+                                    onClick = { chosenIdx = idx; showScopeMenu = false }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        "No assigned subjects found. Contact admin or ensure timetable/subject assignments are active.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Text("2. Unit / Chapter (Optional)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Box {
+                    OutlinedButton(onClick = { showUnitMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            when {
+                                state.isLoadingUnits -> "Loading units..."
+                                selectedUnitName.isNotBlank() -> selectedUnitName
+                                state.subjectUnits.isEmpty() -> "No Unit / General"
+                                else -> "Select Unit (Optional)"
+                            },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp
+                        )
+                        Icon(Icons.Outlined.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = showUnitMenu, onDismissRequest = { showUnitMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("No Unit / General") },
+                            onClick = { selectedUnitName = ""; showUnitMenu = false }
+                        )
+                        state.subjectUnits.forEach { u ->
+                            val label = listOf(u.unitNo, u.unitName).filter { it.isNotBlank() }.joinToString(" · ")
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = { selectedUnitName = label; showUnitMenu = false }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("3. Homework Title *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    label = { Text("4. Instructions / Details") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = due,
+                    onValueChange = { due = it },
+                    label = { Text("Due Date (YYYY-MM-DD)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("5. Attach Photo (Optional)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (ok) launchCam() else camPermLauncher.launch(android.Manifest.permission.CAMERA)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Camera", fontSize = 12.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { galleryPicker.launch("image/*") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Gallery", fontSize = 12.5.sp)
+                    }
+                }
+
+                photoUri?.let { uri ->
+                    val bmp = remember(uri) {
+                        runCatching {
+                            ctx.contentResolver.openInputStream(uri)?.use { s ->
+                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                                android.graphics.BitmapFactory.decodeStream(s, null, opts)?.asImageBitmap()
+                            }
+                        }.getOrNull()
+                    }
+                    Box(modifier = Modifier.size(120.dp)) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (bmp != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = bmp,
+                                    contentDescription = "Homework Photo",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { photoUri = null },
+                            modifier = Modifier.align(Alignment.TopEnd).size(26.dp).background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape)
+                        ) {
+                            Icon(Icons.Outlined.Close, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
+            Surface(tonalElevation = 3.dp, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showCreateHw = false },
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Cancel", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            val bytes = photoUri?.let { u ->
+                                runCatching {
+                                    val raw = ctx.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return@runCatching null
+                                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                                    var sample = 1
+                                    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                                    val b = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
+                                    val out = java.io.ByteArrayOutputStream()
+                                    b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                                    b.recycle()
+                                    out.toByteArray()
+                                }.getOrNull()
+                            }
+                            if (activeScope != null) {
+                                vm.createHomeworkForScope(
+                                    activeScope.classId,
+                                    activeScope.sectionId.takeIf { it > 0 } ?: state.selectedSectionId,
+                                    activeScope.subjectId,
+                                    title,
+                                    desc,
+                                    due,
+                                    selectedUnitName,
+                                    bytes,
+                                    if (bytes != null) "hw_${System.currentTimeMillis()}.jpg" else null
+                                )
+                            } else {
+                                vm.createHomework(title, desc, due)
+                            }
+                            showCreateHw = false
+                        },
+                        enabled = title.isNotBlank(),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
+                    ) { Text("Publish Homework", fontWeight = FontWeight.Bold) }
+                }
+            }
+        } else if (inspectingHw != null) {
             val pendingCheck = state.selectedHwSubmissions.filter { it.status.equals("submitted", true) }
             val completedSubs = state.selectedHwSubmissions.filter { !it.status.equals("submitted", true) }
             val incompleteStudents = state.selectedHwNotSubmitted
@@ -432,17 +683,6 @@ fun TeacherHomeworkDiaryScreen(
                     val shownHomework = remember(state.homeworks, selectedScopeKey) {
                         if (selectedScopeKey == "ALL") state.homeworks
                         else state.homeworks.filter { "${it.classId}:${it.subjectId}" == selectedScopeKey }
-                    }
-
-                    Button(
-                        onClick = { showCreateHw = true },
-                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
-                    ) {
-                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Create New Homework", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
@@ -603,69 +843,6 @@ fun TeacherHomeworkDiaryScreen(
                 }
             }
         }
-    }
-
-    if (showCreateHw) {
-        val scopes = state.dashboard.assignedSubjects
-        var chosenIdx by remember { mutableIntStateOf(0) }
-        var showScopeMenu by remember { mutableStateOf(false) }
-        var title by remember { mutableStateOf("") }
-        var desc by remember { mutableStateOf("") }
-        var due by remember { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
-        val activeScope = scopes.getOrNull(chosenIdx)
-
-        AlertDialog(
-            onDismissRequest = { showCreateHw = false },
-            title = { Text("Create New Homework", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (scopes.isNotEmpty()) {
-                        Box {
-                            OutlinedButton(onClick = { showScopeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    activeScope?.let { "${it.className}-${it.sectionName} · ${it.subjectName}" } ?: "Select Class & Subject",
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = 12.5.sp
-                                )
-                                Icon(Icons.Outlined.ArrowDropDown, null)
-                            }
-                            DropdownMenu(expanded = showScopeMenu, onDismissRequest = { showScopeMenu = false }) {
-                                scopes.forEachIndexed { idx, sc ->
-                                    DropdownMenuItem(
-                                        text = { Text("${sc.className}-${sc.sectionName} · ${sc.subjectName}") },
-                                        onClick = { chosenIdx = idx; showScopeMenu = false }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Instructions") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = due, onValueChange = { due = it }, label = { Text("Due Date (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (activeScope != null) {
-                            vm.createHomeworkForScope(
-                                activeScope.classId,
-                                activeScope.sectionId.takeIf { it > 0 } ?: state.selectedSectionId,
-                                activeScope.subjectId,
-                                title,
-                                desc,
-                                due
-                            )
-                        } else {
-                            vm.createHomework(title, desc, due)
-                        }
-                        showCreateHw = false
-                    },
-                    enabled = title.isNotBlank()
-                ) { Text("Publish") }
-            },
-            dismissButton = { TextButton(onClick = { showCreateHw = false }) { Text("Cancel") } }
-        )
     }
 
     if (showCreateDiary) {
