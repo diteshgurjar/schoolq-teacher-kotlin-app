@@ -317,10 +317,10 @@ fun TeacherHomeworkDiaryScreen(
         if (showCreateHw) {
             val ctx = LocalContext.current
             val scopes = state.dashboard.assignedSubjects
-            val distinctClasses = remember(scopes, state.dashboard.assignedClasses) {
+            val distinctClasses = remember(scopes, state.classes) {
                 val fromSubs = scopes.map { it.classId to it.className }.distinctBy { it.first }
                 if (fromSubs.isNotEmpty()) fromSubs
-                else state.dashboard.assignedClasses.map { it.classId to it.className }.distinctBy { it.first }
+                else state.classes.map { it.id to it.name }.distinctBy { it.first }
             }
             var selectedClassId by remember(distinctClasses) { mutableIntStateOf(distinctClasses.firstOrNull()?.first ?: 0) }
             val classSubjects = remember(scopes, selectedClassId) {
