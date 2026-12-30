@@ -323,7 +323,11 @@ data class ChatGroupRow(
     val id: Int,
     val name: String,
     val lastMessage: String,
-    val unreadCount: Int
+    val unreadCount: Int,
+    val dpPhotoUrl: String = "",
+    val memberCount: Int = 0,
+    val groupType: String = "class",
+    val allowStudentReply: Boolean = true
 )
 
 data class ChatMessageRow(
@@ -332,5 +336,31 @@ data class ChatMessageRow(
     val senderRole: String,
     val body: String,
     val createdAt: String,
-    val isMine: Boolean = false
+    val isMine: Boolean = false,
+    val senderPhotoUrl: String = "",
+    val attachmentUrl: String = "",
+    val attachmentFilename: String = "",
+    val attachmentType: String = "none",
+    val canDelete: Boolean = false,
+    val isDeleted: Boolean = false,
+    val isStaffVerified: Boolean = false
+)
+
+data class DirectPeerRow(
+    val userId: Int,
+    val fullName: String,
+    val role: String,
+    val photoUrl: String = "",
+    val lastMessage: String = "",
+    val lastAt: String = ""
+)
+
+data class DirectMessageRow(
+    val id: Int,
+    val senderId: Int,
+    val receiverId: Int,
+    val senderName: String,
+    val body: String,
+    val createdAt: String,
+    val isMine: Boolean
 )

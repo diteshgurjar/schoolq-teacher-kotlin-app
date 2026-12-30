@@ -1164,39 +1164,179 @@ fun TeacherChatScreen(
     onBack: () -> Unit
 ) {
     val g = LocalGuruColors.current
+    val ctx = LocalContext.current
     val activeGid = state.activeChatGroupId
+    val activePid = state.activeDirectPeerId
+    var chatSectionTab by remember { mutableIntStateOf(0) } // 0=Groups, 1=Staff & Direct
+    var staffSearch by remember { mutableStateOf("") }
+    var zoomPhotoUrl by remember { mutableStateOf<String?>(null) }
+
+    val activeGroup = state.chatGroups.firstOrNull { it.id == activeGid }
+    val activePeer = state.directPeers.firstOrNull { it.userId == activePid }
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GuruTopHeader(
-            title = if (activeGid == null) "Messages" else (state.chatGroups.firstOrNull { it.id == activeGid }?.name ?: "Group Chat"),
-            subtitle = if (activeGid == null) "Class & Staff Groups" else "Authorized Faculty & Class Chat",
-            showBack = activeGid != null,
-            onBack = { if (activeGid != null) vm.closeChatGroup() else onBack() }
+            title = when {
+                activeGroup != null -> activeGroup.name
+                activePeer != null -> activePeer.fullName
+                else -> "Messages"
+            },
+            subtitle = when {
+                activeGroup != null -> "${activeGroup.memberCount.coerceAtLeast(1)} members · Group Chat"
+                activePeer != null -> "${activePeer.role} · Direct Chat"
+                else -> "Groups & Staff Messaging"
+            },
+            showBack = activeGid != null || activePid != null,
+            onBack = {
+                when {
+                    activeGid != null -> vm.closeChatGroup()
+                    activePid != null -> vm.closeDirectPeer()
+                    else -> onBack()
+                }
+            },
+            trailingContent = {
+                if (activeGroup != null && activeGroup.dpPhotoUrl.isNotBlank()) {
+                    GuruInitialsAvatar(name = activeGroup.name, size = 34.dp, photoUrl = activeGroup.dpPhotoUrl)
+                } else if (activePeer != null && activePeer.photoUrl.isNotBlank()) {
+                    GuruInitialsAvatar(name = activePeer.fullName, size = 34.dp, photoUrl = activePeer.photoUrl)
+                }
+            }
         )
 
-        if (activeGid == null) {
-            LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state.chatGroups.isEmpty()) {
-                    item { EmptyStateCard("No Chat Groups", "Your assigned class & staff groups appear here.") }
-                } else {
-                    items(state.chatGroups, key = { it.id }) { grp ->
-                        GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.openChatGroup(grp.id) }) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                GuruInitialsAvatar(name = grp.name, size = 42.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(grp.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(grp.lastMessage.ifBlank { "Tap to open chat" }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (activeGid == null && activePid == null) {
+            Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GuruSegmentedTabs(
+                    tabs = listOf("Groups (${state.chatGroups.size})", "Staff & Direct (${state.directPeers.size})"),
+                    selectedIndex = chatSectionTab,
+                    onSelect = { chatSectionTab = it }
+                )
+
+                if (chatSectionTab == 0) {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.chatGroups.isEmpty()) {
+                            item { EmptyStateCard("No Chat Groups", "Your assigned class & staff groups appear here.") }
+                        } else {
+                            items(state.chatGroups, key = { it.id }) { grp ->
+                                GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.openChatGroup(grp.id) }) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        GuruInitialsAvatar(name = grp.name, size = 46.dp, photoUrl = grp.dpPhotoUrl)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(grp.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
+                                                if (grp.unreadCount > 0) GuruPillBadge("${grp.unreadCount}", Color.White, g.presentFg)
+                                            }
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                grp.lastMessage.ifBlank { "${grp.memberCount} members • Tap to chat" },
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
-                                if (grp.unreadCount > 0) GuruPillBadge("${grp.unreadCount} new", g.infoFg, g.infoBg)
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = staffSearch,
+                        onValueChange = { staffSearch = it },
+                        placeholder = { Text("Search staff or teacher...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val shownPeers = remember(state.directPeers, staffSearch) {
+                        val q = staffSearch.trim()
+                        if (q.isBlank()) state.directPeers
+                        else state.directPeers.filter { it.fullName.contains(q, true) || it.role.contains(q, true) }
+                    }
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (shownPeers.isEmpty()) {
+                            item { EmptyStateCard("No Staff Found", "No staff or direct contacts match your search.") }
+                        } else {
+                            items(shownPeers, key = { it.userId }) { peer ->
+                                GuruCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.openDirectPeer(peer.userId) }) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        GuruInitialsAvatar(name = peer.fullName, size = 44.dp, photoUrl = peer.photoUrl)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(peer.fullName, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                                GuruPillBadge(peer.role, g.infoFg, g.infoBg)
+                                            }
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                peer.lastMessage.ifBlank { "Tap to send a direct message" },
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        } else {
+        } else if (activeGid != null) {
             var msgText by remember { mutableStateOf("") }
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
+            var showAttachSheet by remember { mutableStateOf(false) }
+            var pendingCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+            val sendPickedUri: (android.net.Uri, Boolean) -> Unit = { uri, isPdf ->
+                val rawBytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                if (rawBytes != null && rawBytes.isNotEmpty()) {
+                    if (isPdf) {
+                        val name = "doc_${System.currentTimeMillis()}.pdf"
+                        vm.sendChatMessage(msgText, rawBytes, name, "application/pdf")
+                        msgText = ""
+                    } else {
+                        val compressed = runCatching {
+                            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                            var sample = 1
+                            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                            val b = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching rawBytes
+                            val out = java.io.ByteArrayOutputStream()
+                            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                            b.recycle()
+                            out.toByteArray()
+                        }.getOrDefault(rawBytes)
+                        vm.sendChatMessage(msgText, compressed, "photo_${System.currentTimeMillis()}.jpg", "image/jpeg")
+                        msgText = ""
+                    }
+                }
+            }
+
+            val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+                val u = pendingCamUri
+                if (ok && u != null) sendPickedUri(u, false)
+            }
+            val launchCam: () -> Unit = {
+                val dir = java.io.File(ctx.cacheDir, "chat_cam").apply { mkdirs() }
+                val f = java.io.File(dir, "chat_${System.currentTimeMillis()}.jpg")
+                val u = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                pendingCamUri = u
+                camLauncher.launch(u)
+            }
+            val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) launchCam()
+            }
+            val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+                if (u != null) sendPickedUri(u, false)
+            }
+            val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+                if (u != null) {
+                    val mime = ctx.contentResolver.getType(u).orEmpty()
+                    sendPickedUri(u, mime.contains("pdf", true))
+                }
+            }
+
+            Column(Modifier.fillMaxSize().padding(10.dp)) {
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.chatMessages, key = { it.id }) { m ->
                         Row(
@@ -1212,23 +1352,91 @@ fun TeacherChatScreen(
                                 ),
                                 color = if (m.isMine) g.headerGradientEnd.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, g.cardBorder),
-                                modifier = Modifier.fillMaxWidth(0.82f)
+                                modifier = Modifier.fillMaxWidth(0.84f)
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        val senderLabel = if (m.isMine) "You" else "${m.senderName} (${m.senderRole})"
-                                        Text(senderLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        Text(m.createdAt, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            if (!m.isMine && m.senderPhotoUrl.isNotBlank()) {
+                                                GuruInitialsAvatar(name = m.senderName, size = 20.dp, photoUrl = m.senderPhotoUrl)
+                                                Spacer(Modifier.width(5.dp))
+                                            }
+                                            val senderLabel = if (m.isMine) "You" else "${m.senderName} · ${m.senderRole}"
+                                            Text(senderLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                        }
+                                        if (m.canDelete && !m.isDeleted) {
+                                            IconButton(onClick = { vm.deleteChatMessage(m.id) }, modifier = Modifier.size(20.dp)) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                            }
+                                        }
                                     }
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(m.body, fontSize = 13.sp)
+
+                                    if (m.isDeleted) {
+                                        Text("This message was deleted", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        if (m.attachmentUrl.isNotBlank() && m.attachmentType == "image") {
+                                            val imgBmp = com.educore.teacher.ui.components.rememberTeacherRemoteBitmap(m.attachmentUrl)
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(170.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .clickable { zoomPhotoUrl = m.attachmentUrl },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (imgBmp != null) {
+                                                    androidx.compose.foundation.Image(
+                                                        bitmap = imgBmp,
+                                                        contentDescription = "Chat Photo",
+                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                }
+                                            }
+                                        } else if (m.attachmentUrl.isNotBlank() && (m.attachmentType == "pdf" || m.attachmentType == "video")) {
+                                            Surface(
+                                                onClick = {
+                                                    runCatching {
+                                                        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(m.attachmentUrl))
+                                                        ctx.startActivity(i)
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = g.infoBg,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(Icons.AutoMirrored.Outlined.ReceiptLong, null, tint = g.infoFg, modifier = Modifier.size(22.dp))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(m.attachmentFilename.ifBlank { "Document.pdf" }, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = g.infoFg, maxLines = 1)
+                                                        Text("Tap to download & open", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (m.body.isNotBlank()) {
+                                            Text(m.body, fontSize = 13.5.sp)
+                                        }
+                                    }
+                                    Text(m.createdAt, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showAttachSheet = true },
+                        modifier = Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(22.dp))
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Attach Photo or PDF", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(6.dp))
                     OutlinedTextField(
                         value = msgText,
                         onValueChange = { msgText = it },
@@ -1244,6 +1452,128 @@ fun TeacherChatScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send", tint = Color.White)
                     }
+                }
+            }
+
+            if (showAttachSheet) {
+                @OptIn(ExperimentalMaterial3Api::class)
+                ModalBottomSheet(onDismissRequest = { showAttachSheet = false }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Send Attachment", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = {
+                                    showAttachSheet = false
+                                    val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (ok) launchCam() else camPermLauncher.launch(android.Manifest.permission.CAMERA)
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Camera", fontWeight = FontWeight.Bold)
+                            }
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { showAttachSheet = false; photoPicker.launch("image/*") },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Photo", fontWeight = FontWeight.Bold)
+                            }
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { showAttachSheet = false; pdfPicker.launch(arrayOf("application/pdf")) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.ReceiptLong, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("PDF", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (activePid != null) {
+            var dmText by remember { mutableStateOf("") }
+            val peerMsgs = remember(state.directMessages, activePid) {
+                state.directMessages.filter { it.senderId == activePid || it.receiverId == activePid }
+            }
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (peerMsgs.isEmpty()) {
+                        item { EmptyStateCard("Start Conversation", "Send a direct message to ${activePeer?.fullName ?: "Staff"}.") }
+                    } else {
+                        items(peerMsgs, key = { it.id }) { m ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (m.isMine) Arrangement.End else Arrangement.Start
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 14.dp,
+                                        topEnd = 14.dp,
+                                        bottomStart = if (m.isMine) 14.dp else 4.dp,
+                                        bottomEnd = if (m.isMine) 4.dp else 14.dp
+                                    ),
+                                    color = if (m.isMine) g.headerGradientEnd.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, g.cardBorder),
+                                    modifier = Modifier.fillMaxWidth(0.82f)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(m.body, fontSize = 13.5.sp)
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(m.createdAt, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = dmText,
+                        onValueChange = { dmText = it },
+                        placeholder = { Text("Message ${activePeer?.fullName ?: ""}...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(
+                        onClick = { if (dmText.isNotBlank()) { vm.sendDirectMessage(dmText); dmText = "" } },
+                        modifier = Modifier.size(46.dp).background(g.headerGradientEnd, RoundedCornerShape(23.dp))
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send", tint = Color.White)
+                    }
+                }
+            }
+        }
+    }
+
+    zoomPhotoUrl?.let { url ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { zoomPhotoUrl = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable { zoomPhotoUrl = null },
+                contentAlignment = Alignment.Center
+            ) {
+                val fullBmp = com.educore.teacher.ui.components.rememberTeacherRemoteBitmap(url)
+                if (fullBmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = fullBmp,
+                        contentDescription = "Chat Photo Full",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(16.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(color = Color.White)
                 }
             }
         }

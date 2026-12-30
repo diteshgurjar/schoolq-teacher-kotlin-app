@@ -932,7 +932,11 @@ class TeacherRepository(private val api: ApiClient) {
                 id = g.optIntSafe("id"),
                 name = g.optStr("name"),
                 lastMessage = g.optStr("last_preview", g.optStr("last_message")),
-                unreadCount = g.optIntSafe("unread_count")
+                unreadCount = g.optIntSafe("unread_count"),
+                dpPhotoUrl = g.optStr("dp_photo_url"),
+                memberCount = g.optIntSafe("member_count"),
+                groupType = g.optStr("group_type", "class"),
+                allowStudentReply = g.optIntSafe("allow_student_reply", 1) == 1
             )
         }
     }
@@ -949,13 +953,94 @@ class TeacherRepository(private val api: ApiClient) {
                 senderRole = m.optStr("sender_role_label", m.optStr("sender_role")),
                 body = m.optStr("message_text", m.optStr("body")),
                 createdAt = m.optStr("created_at"),
-                isMine = m.optBoolSafe("is_mine")
+                isMine = m.optBoolSafe("is_mine"),
+                senderPhotoUrl = m.optStr("sender_photo_url"),
+                attachmentUrl = m.optStr("attachment_url"),
+                attachmentFilename = m.optStr("attachment_filename"),
+                attachmentType = m.optStr("attachment_type", "none"),
+                canDelete = m.optBoolSafe("can_delete"),
+                isDeleted = m.optBoolSafe("is_deleted"),
+                isStaffVerified = m.optBoolSafe("is_staff_verified")
             )
         }
     }
 
-    suspend fun sendGroupMessage(groupId: Int, body: String): ApiResult<Unit> {
-        return when (val r = api.postJson("chat.php?action=send", JSONObject().put("group_id", groupId).put("message_text", body))) {
+    suspend fun sendGroupMessage(
+        groupId: Int,
+        body: String,
+        fileBytes: ByteArray? = null,
+        fileName: String? = null,
+        mimeType: String? = null
+    ): ApiResult<Unit> {
+        val res = if (fileBytes != null && fileBytes.isNotEmpty()) {
+            api.postMultipart(
+                "chat.php?action=send",
+                mapOf("group_id" to groupId.toString(), "message_text" to body),
+                "attachment",
+                fileName ?: "attachment.jpg",
+                fileBytes,
+                mimeType ?: "image/jpeg"
+            )
+        } else {
+            api.postJson("chat.php?action=send", JSONObject().put("group_id", groupId).put("message_text", body))
+        }
+        return when (res) {
+            is ApiResult.Failure -> res
+            is ApiResult.Success -> ApiResult.Success(Unit)
+        }
+    }
+
+    suspend fun deleteGroupMessage(groupId: Int, msgId: Int): ApiResult<Unit> {
+        return when (val r = api.postJson("chat.php?action=delete", JSONObject().put("group_id", groupId).put("msg_id", msgId))) {
+            is ApiResult.Failure -> r
+            is ApiResult.Success -> ApiResult.Success(Unit)
+        }
+    }
+
+    suspend fun fetchDirectMessages(currentUserId: Int, baseServerUrl: String): Pair<List<DirectPeerRow>, List<DirectMessageRow>> {
+        val r = api.getJson("common.php?action=messages")
+        if (r !is ApiResult.Success) return emptyList<DirectPeerRow>() to emptyList()
+        val msgArr = r.data.optArr("messages")
+        val msgs = List(msgArr.length()) { i ->
+            val m = msgArr.optJSONObject(i) ?: JSONObject()
+            val sid = m.optIntSafe("sender_id")
+            DirectMessageRow(
+                id = m.optIntSafe("id"),
+                senderId = sid,
+                receiverId = m.optIntSafe("receiver_id"),
+                senderName = m.optStr("sender_name"),
+                body = m.optStr("body"),
+                createdAt = m.optStr("created_at"),
+                isMine = sid == currentUserId
+            )
+        }.reversed()
+
+        val recArr = r.data.optArr("recipients")
+        val peers = List(recArr.length()) { i ->
+            val p = recArr.optJSONObject(i) ?: JSONObject()
+            val uid = p.optIntSafe("id")
+            val rawPhoto = p.optStr("staff_photo").ifBlank { p.optStr("avatar") }
+            val photoUrl = when {
+                rawPhoto.startsWith("http", ignoreCase = true) -> rawPhoto
+                rawPhoto.isNotBlank() && !rawPhoto.equals("null", true) -> "${baseServerUrl.trimEnd('/')}/${rawPhoto.trimStart('/')}"
+                else -> ""
+            }
+            val lastMsg = msgs.lastOrNull { it.senderId == uid || it.receiverId == uid }
+            DirectPeerRow(
+                userId = uid,
+                fullName = p.optStr("full_name"),
+                role = p.optStr("role").replace('_', ' ').replaceFirstChar { it.uppercase() },
+                photoUrl = photoUrl,
+                lastMessage = lastMsg?.body.orEmpty(),
+                lastAt = lastMsg?.createdAt.orEmpty()
+            )
+        }.sortedByDescending { it.lastAt }
+        return peers to msgs
+    }
+
+    suspend fun sendDirectMessage(receiverId: Int, body: String): ApiResult<Unit> {
+        val p = JSONObject().put("receiver_id", receiverId).put("subject", "Direct Message").put("body", body)
+        return when (val r = api.postJson("common.php?action=send_message", p)) {
             is ApiResult.Failure -> r
             is ApiResult.Success -> ApiResult.Success(Unit)
         }

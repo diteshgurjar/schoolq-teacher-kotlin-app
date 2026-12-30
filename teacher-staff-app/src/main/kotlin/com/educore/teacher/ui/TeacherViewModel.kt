@@ -22,6 +22,8 @@ import com.educore.teacher.data.ChatGroupRow
 import com.educore.teacher.data.ChatMessageRow
 import com.educore.teacher.data.ClassStudentRow
 import com.educore.teacher.data.DailyDiaryRow
+import com.educore.teacher.data.DirectMessageRow
+import com.educore.teacher.data.DirectPeerRow
 import com.educore.teacher.data.ExamScheduleRow
 import com.educore.teacher.data.ExamSummary
 import com.educore.teacher.data.FaceCandidate
@@ -144,6 +146,9 @@ data class TeacherUiState(
     val chatGroups: List<ChatGroupRow> = emptyList(),
     val activeChatGroupId: Int? = null,
     val chatMessages: List<ChatMessageRow> = emptyList(),
+    val directPeers: List<DirectPeerRow> = emptyList(),
+    val directMessages: List<DirectMessageRow> = emptyList(),
+    val activeDirectPeerId: Int? = null,
     val sessions: List<DeviceSessionInfo> = emptyList()
 )
 
@@ -214,7 +219,9 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             when (tab) {
                 TeacherTab.MESSAGES -> {
-                    _uiState.update { it.copy(chatGroups = repo.fetchChatGroups()) }
+                    val groups = repo.fetchChatGroups()
+                    val (peers, dms) = repo.fetchDirectMessages(_uiState.value.session.user.id, _uiState.value.session.serverUrl)
+                    _uiState.update { it.copy(chatGroups = groups, directPeers = peers, directMessages = dms) }
                 }
                 TeacherTab.EXAMS -> {
                     if (_uiState.value.exams.isEmpty() || _uiState.value.examSchedules.isEmpty()) {
@@ -292,7 +299,11 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
                 TeacherSubRoute.SYLLABUS -> _uiState.update { it.copy(syllabusTopics = repo.fetchSyllabus(it.selectedClassId)) }
                 TeacherSubRoute.LESSONS -> _uiState.update { it.copy(lessonPlans = repo.fetchLessonPlans()) }
                 TeacherSubRoute.SALARY -> _uiState.update { it.copy(salarySlips = repo.fetchSalarySlips()) }
-                TeacherSubRoute.CHAT -> _uiState.update { it.copy(chatGroups = repo.fetchChatGroups()) }
+                TeacherSubRoute.CHAT -> {
+                    val groups = repo.fetchChatGroups()
+                    val (peers, dms) = repo.fetchDirectMessages(_uiState.value.session.user.id, _uiState.value.session.serverUrl)
+                    _uiState.update { it.copy(chatGroups = groups, directPeers = peers, directMessages = dms) }
+                }
                 TeacherSubRoute.SESSIONS -> _uiState.update { it.copy(sessions = repo.fetchSessions()) }
                 TeacherSubRoute.NOTIFICATIONS -> coroutineScope {
                     val notifDef = async { repo.fetchNotifications() }
@@ -1388,13 +1399,61 @@ class TeacherViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(activeChatGroupId = null) }
     }
 
-    fun sendChatMessage(body: String) {
+    fun sendChatMessage(
+        body: String,
+        fileBytes: ByteArray? = null,
+        fileName: String? = null,
+        mimeType: String? = null
+    ) {
         val gid = _uiState.value.activeChatGroupId ?: return
-        if (body.isBlank()) return
+        if (body.isBlank() && (fileBytes == null || fileBytes.isEmpty())) return
         viewModelScope.launch {
-            when (val r = repo.sendGroupMessage(gid, body.trim())) {
+            when (val r = repo.sendGroupMessage(gid, body.trim(), fileBytes, fileName, mimeType)) {
                 is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
                 is ApiResult.Success -> _uiState.update { it.copy(chatMessages = repo.fetchGroupMessages(gid)) }
+            }
+        }
+    }
+
+    fun deleteChatMessage(msgId: Int) {
+        val gid = _uiState.value.activeChatGroupId ?: return
+        viewModelScope.launch {
+            when (val r = repo.deleteGroupMessage(gid, msgId)) {
+                is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
+                is ApiResult.Success -> _uiState.update { it.copy(chatMessages = repo.fetchGroupMessages(gid)) }
+            }
+        }
+    }
+
+    fun openDirectPeer(peerId: Int) {
+        _uiState.update { it.copy(activeDirectPeerId = peerId) }
+        chatPollJob?.cancel()
+        chatPollJob = viewModelScope.launch {
+            while (isActive && _uiState.value.activeDirectPeerId == peerId) {
+                val (peers, dms) = repo.fetchDirectMessages(_uiState.value.session.user.id, _uiState.value.session.serverUrl)
+                _uiState.update { cur ->
+                    if (cur.activeDirectPeerId == peerId) cur.copy(directPeers = peers, directMessages = dms) else cur
+                }
+                delay(5000)
+            }
+        }
+    }
+
+    fun closeDirectPeer() {
+        chatPollJob?.cancel()
+        _uiState.update { it.copy(activeDirectPeerId = null) }
+    }
+
+    fun sendDirectMessage(body: String) {
+        val pid = _uiState.value.activeDirectPeerId ?: return
+        if (body.isBlank()) return
+        viewModelScope.launch {
+            when (val r = repo.sendDirectMessage(pid, body.trim())) {
+                is ApiResult.Failure -> _uiState.update { it.copy(errorMessage = r.message) }
+                is ApiResult.Success -> {
+                    val (peers, dms) = repo.fetchDirectMessages(_uiState.value.session.user.id, _uiState.value.session.serverUrl)
+                    _uiState.update { it.copy(directPeers = peers, directMessages = dms) }
+                }
             }
         }
     }
