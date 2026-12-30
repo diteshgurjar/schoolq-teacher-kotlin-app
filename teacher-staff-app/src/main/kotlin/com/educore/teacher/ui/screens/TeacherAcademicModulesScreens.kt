@@ -317,21 +317,33 @@ fun TeacherHomeworkDiaryScreen(
         if (showCreateHw) {
             val ctx = LocalContext.current
             val scopes = state.dashboard.assignedSubjects
-            var chosenIdx by remember { mutableIntStateOf(0) }
-            var showScopeMenu by remember { mutableStateOf(false) }
+            val distinctClasses = remember(scopes, state.dashboard.assignedClasses) {
+                val fromSubs = scopes.map { it.classId to it.className }.distinctBy { it.first }
+                if (fromSubs.isNotEmpty()) fromSubs
+                else state.dashboard.assignedClasses.map { it.classId to it.className }.distinctBy { it.first }
+            }
+            var selectedClassId by remember(distinctClasses) { mutableIntStateOf(distinctClasses.firstOrNull()?.first ?: 0) }
+            val classSubjects = remember(scopes, selectedClassId) {
+                scopes.filter { it.classId == selectedClassId }
+            }
+            var chosenScopeIdx by remember(selectedClassId, classSubjects) { mutableIntStateOf(0) }
+            var showClassSheet by remember { mutableStateOf(false) }
+            var showSubjectSheet by remember { mutableStateOf(false) }
+            var showUnitSheet by remember { mutableStateOf(false) }
             var selectedUnitName by remember { mutableStateOf("") }
-            var showUnitMenu by remember { mutableStateOf(false) }
             var title by remember { mutableStateOf("") }
             var desc by remember { mutableStateOf("") }
             var due by remember { mutableStateOf(LocalDate.now().plusDays(2).toString()) }
             var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
             var pendingCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
-            val activeScope = scopes.getOrNull(chosenIdx)
+            val activeScope = classSubjects.getOrNull(chosenScopeIdx)
+            val activeClassName = distinctClasses.firstOrNull { it.first == selectedClassId }?.second ?: "Select Class"
 
-            androidx.compose.runtime.LaunchedEffect(chosenIdx, scopes.size) {
-                activeScope?.let {
-                    selectedUnitName = ""
-                    vm.loadSubjectUnits(it.classId, it.subjectId)
+            androidx.compose.runtime.LaunchedEffect(selectedClassId, activeScope?.subjectId) {
+                val subId = activeScope?.subjectId ?: 0
+                selectedUnitName = ""
+                if (selectedClassId > 0 && subId > 0) {
+                    vm.loadSubjectUnits(selectedClassId, subId)
                 }
             }
 
@@ -359,77 +371,114 @@ fun TeacherHomeworkDiaryScreen(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("1. Class & Subject *", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                if (scopes.isNotEmpty()) {
-                    Box {
-                        OutlinedButton(onClick = { showScopeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                activeScope?.let { "${it.className}-${it.sectionName} · ${it.subjectName}" } ?: "Select Class & Subject",
-                                modifier = Modifier.weight(1f),
-                                fontSize = 13.sp
-                            )
-                            Icon(Icons.Outlined.ArrowDropDown, null)
-                        }
-                        DropdownMenu(expanded = showScopeMenu, onDismissRequest = { showScopeMenu = false }) {
-                            scopes.forEachIndexed { idx, sc ->
-                                DropdownMenuItem(
-                                    text = { Text("${sc.className}-${sc.sectionName} · ${sc.subjectName}") },
-                                    onClick = { chosenIdx = idx; showScopeMenu = false }
-                                )
+                // 1. Class Selector Card
+                Surface(
+                    onClick = { if (distinctClasses.isNotEmpty()) showClassSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, g.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(color = g.infoBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.Assignment, null, tint = g.infoFg, modifier = Modifier.size(18.dp))
                             }
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("1. Class (${distinctClasses.size} available)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                            Text(activeClassName, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
                     }
-                } else {
-                    Text(
-                        "No assigned subjects found. Contact admin or ensure timetable/subject assignments are active.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error
-                    )
                 }
 
-                Text("2. Unit / Chapter (Optional)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                Box {
-                    OutlinedButton(onClick = { showUnitMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            when {
-                                state.isLoadingUnits -> "Loading units..."
-                                selectedUnitName.isNotBlank() -> selectedUnitName
-                                state.subjectUnits.isEmpty() -> "No Unit / General"
-                                else -> "Select Unit (Optional)"
-                            },
-                            modifier = Modifier.weight(1f),
-                            fontSize = 13.sp
-                        )
-                        Icon(Icons.Outlined.ArrowDropDown, null)
-                    }
-                    DropdownMenu(expanded = showUnitMenu, onDismissRequest = { showUnitMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("No Unit / General") },
-                            onClick = { selectedUnitName = ""; showUnitMenu = false }
-                        )
-                        state.subjectUnits.forEach { u ->
-                            val label = listOf(u.unitNo, u.unitName).filter { it.isNotBlank() }.joinToString(" · ")
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = { selectedUnitName = label; showUnitMenu = false }
+                // 2. Subject Selector Card
+                Surface(
+                    onClick = { if (classSubjects.isNotEmpty()) showSubjectSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, g.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(color = g.presentBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = g.presentFg, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("2. Subject *", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                activeScope?.let {
+                                    if (it.sectionName.isNotBlank()) "${it.subjectName} (Sec ${it.sectionName})" else it.subjectName
+                                } ?: "No subjects assigned to this class",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
+                        Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                // 3. Unit / Chapter Selector Card (Optional)
+                Surface(
+                    onClick = { showUnitSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, g.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(color = g.warningBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.AssignmentTurnedIn, null, tint = g.warningFg, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("3. Unit / Chapter (Optional)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when {
+                                    state.isLoadingUnits -> "Loading units..."
+                                    selectedUnitName.isNotBlank() -> selectedUnitName
+                                    state.subjectUnits.isEmpty() -> "No Unit / General"
+                                    else -> "Select Unit (${state.subjectUnits.size} available)"
+                                },
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
 
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("3. Homework Title *") },
+                    label = { Text("4. Homework Title *") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
                     value = desc,
                     onValueChange = { desc = it },
-                    label = { Text("4. Instructions / Details") },
+                    label = { Text("5. Instructions / Details") },
                     minLines = 3,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -438,30 +487,33 @@ fun TeacherHomeworkDiaryScreen(
                     onValueChange = { due = it },
                     label = { Text("Due Date (YYYY-MM-DD)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("5. Attach Photo (Optional)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                Text("6. Attach Photo (Optional)", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.FilledTonalButton(
                         onClick = {
                             val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) ==
                                 android.content.pm.PackageManager.PERMISSION_GRANTED
                             if (ok) launchCam() else camPermLauncher.launch(android.Manifest.permission.CAMERA)
                         },
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(46.dp)
                     ) {
-                        Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Camera", fontSize = 12.5.sp)
+                        Text("Camera", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
-                    OutlinedButton(
+                    androidx.compose.material3.FilledTonalButton(
                         onClick = { galleryPicker.launch("image/*") },
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(46.dp)
                     ) {
-                        Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Gallery", fontSize = 12.5.sp)
+                        Text("Gallery", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
 
@@ -476,7 +528,7 @@ fun TeacherHomeworkDiaryScreen(
                     }
                     Box(modifier = Modifier.size(120.dp)) {
                         Box(
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
                             if (bmp != null) {
@@ -505,8 +557,8 @@ fun TeacherHomeworkDiaryScreen(
                 ) {
                     OutlinedButton(
                         onClick = { showCreateHw = false },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp)
                     ) { Text("Cancel", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
@@ -527,7 +579,7 @@ fun TeacherHomeworkDiaryScreen(
                             if (activeScope != null) {
                                 vm.createHomeworkForScope(
                                     activeScope.classId,
-                                    activeScope.sectionId.takeIf { it > 0 } ?: state.selectedSectionId,
+                                    activeScope.sectionId,
                                     activeScope.subjectId,
                                     title,
                                     desc,
@@ -541,11 +593,87 @@ fun TeacherHomeworkDiaryScreen(
                             }
                             showCreateHw = false
                         },
-                        enabled = title.isNotBlank(),
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        enabled = title.isNotBlank() && activeScope != null,
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = g.headerGradientEnd)
                     ) { Text("Publish Homework", fontWeight = FontWeight.Bold) }
+                }
+            }
+
+            if (showClassSheet) {
+                @OptIn(ExperimentalMaterial3Api::class)
+                ModalBottomSheet(onDismissRequest = { showClassSheet = false }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Select Class", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        distinctClasses.forEach { (cid, cname) ->
+                            val sel = cid == selectedClassId
+                            Surface(
+                                onClick = { selectedClassId = cid; showClassSheet = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) g.infoBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(cname, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    if (sel) Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showSubjectSheet) {
+                @OptIn(ExperimentalMaterial3Api::class)
+                ModalBottomSheet(onDismissRequest = { showSubjectSheet = false }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Select Subject ($activeClassName)", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        classSubjects.forEachIndexed { idx, sc ->
+                            val sel = idx == chosenScopeIdx
+                            val label = if (sc.sectionName.isNotBlank()) "${sc.subjectName} · Sec ${sc.sectionName}" else sc.subjectName
+                            Surface(
+                                onClick = { chosenScopeIdx = idx; showSubjectSheet = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) g.infoBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    if (sel) Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showUnitSheet) {
+                @OptIn(ExperimentalMaterial3Api::class)
+                ModalBottomSheet(onDismissRequest = { showUnitSheet = false }) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Select Unit / Chapter", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        val options = listOf("") + state.subjectUnits.map {
+                            listOf(it.unitNo, it.unitName).filter { p -> p.isNotBlank() }.joinToString(" · ")
+                        }
+                        options.forEach { label ->
+                            val sel = selectedUnitName == label
+                            Surface(
+                                onClick = { selectedUnitName = label; showUnitSheet = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sel) g.infoBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                border = if (sel) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (label.isBlank()) "No Unit / General" else label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    if (sel) Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else if (inspectingHw != null) {

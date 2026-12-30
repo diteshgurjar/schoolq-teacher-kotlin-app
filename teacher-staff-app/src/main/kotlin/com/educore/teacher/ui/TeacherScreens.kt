@@ -56,7 +56,7 @@ fun TeacherShell(state: TeacherUiState, vm: TeacherViewModel) {
 
     Scaffold(
         bottomBar = {
-            if (state.subRoute == TeacherSubRoute.NONE) {
+            if (state.subRoute != TeacherSubRoute.FACE_SCAN_ATTENDANCE) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 4.dp
