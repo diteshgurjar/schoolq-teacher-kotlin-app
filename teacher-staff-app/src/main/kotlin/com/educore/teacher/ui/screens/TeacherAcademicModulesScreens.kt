@@ -1646,14 +1646,15 @@ fun TeacherNotificationsScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(n.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
                                     GuruPillBadge(if (n.isRead) "Read" else "New", if (n.isRead) MaterialTheme.colorScheme.onSurfaceVariant else g.infoFg, if (n.isRead) g.mutedTileBg else g.infoBg)
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(n.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(n.createdAt, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(n.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(n.createdAt, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-        }
         }
     }
 }
